@@ -2,11 +2,10 @@
 
 Không gian học tập số và phòng luyện thi chuyên sâu môn Toán dành cho học sinh THCS & THPT (Khối 6 đến Khối 12), tích hợp sẵn **chế độ Demo tương tác ngay trên trình duyệt** bằng `localStorage`.
 
-> **Trải nghiệm bản Demo trực tuyến:**  
-> Bấm **"Trải nghiệm bản Demo"** trên màn hình đăng nhập để dùng thử đầy đủ góc nhìn Quản trị viên, Giáo viên, Học sinh và Phụ huynh mà không cần cấu hình máy chủ. Mọi thay đổi được lưu trong `localStorage` và có thể khôi phục bất kỳ lúc nào qua nút **"Đặt lại dữ liệu Demo"** trong phần Cài đặt.
->
-> * **Repo Private (miễn phí):** Kết nối repository với **Cloudflare Pages** hoặc **Netlify** (`Build command`: `npm run build`, `Output directory`: `dist`, đã tích hợp sẵn `public/_redirects`).
-> * **Repo Public / GitHub Pro:** Chạy thủ công workflow `Deploy GitHub Pages Demo` trong tab **Actions** (khi đã bật **Settings → Pages → Source: GitHub Actions**) để xuất bản tại `https://heiung.github.io/mathclass/`.
+> **Trải nghiệm bản Demo trực tuyến (GitHub Pages):**  
+> 👉 [https://heiung.github.io/mathclass/](https://heiung.github.io/mathclass/)  
+> Bấm **"Trải nghiệm bản Demo"** để dùng thử đầy đủ góc nhìn Quản trị viên, Giáo viên, Học sinh và Phụ huynh mà không cần cấu hình máy chủ. Mọi thay đổi được lưu trong `localStorage` và có thể khôi phục bất kỳ lúc nào qua nút **"Đặt lại dữ liệu Demo"** trong phần Cài đặt.  
+> *(Nếu tự host trên Cloudflare Pages hoặc Netlify, dự án đã đi kèm sẵn `public/_redirects` cho các đường dẫn SPA).*
 
 ---
 

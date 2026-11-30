@@ -70,7 +70,7 @@ test('root placement is checked through app-visible children, including paginati
   return Response.json(params.get('pageToken')?{files:[{id:'folder_1'}]}:{files:[],nextPageToken:'next'});
  }});
  await drive.verifyOwner();assert.equal(await drive.rootId(),'root');
- assert.equal(await drive.isRootChild({id:'folder_1',name:"Lớp O'Hanh"}),true);
+ assert.equal(await drive.isRootChild({id:'folder_1',name:"Lớp O'Neil"}),true);
  assert.match(queries[0].get('q'),/'root' in parents/);
- assert.ok(queries[0].get('q').includes("O\\'Hanh"));assert.equal(queries[1].get('pageToken'),'next');
+ assert.ok(queries[0].get('q').includes("O\\'Neil"));assert.equal(queries[1].get('pageToken'),'next');
 });

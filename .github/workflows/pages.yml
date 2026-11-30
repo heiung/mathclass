@@ -1,7 +1,8 @@
 name: Deploy GitHub Pages Demo
 
-# Chỉ kích hoạt thủ công khi repo chuyển sang Public hoặc dùng tài khoản GitHub Pro
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
