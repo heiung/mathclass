@@ -1,0 +1,13 @@
+User-agent: *
+Allow: /
+Disallow: /admin
+Disallow: /operations
+Disallow: /ops
+Disallow: /settings
+Disallow: /account
+Disallow: /profile
+Disallow: /tai-khoan
+Disallow: /class/
+Disallow: /practice/
+Disallow: /enrollments
+Disallow: /onboarding

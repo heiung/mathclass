@@ -1,0 +1,237 @@
+<!doctype html>
+<!-- Copyright (c) 2026 HeiuNG. All Rights Reserved. -->
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="author" content="HeiuNG">
+  <meta name="copyright" content="Copyright (c) 2026 HeiuNG">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="only light">
+  <meta name="darkreader-lock">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
+  <meta name="description" content="Đăng nhập Cổng Học Tập Số Trung tâm bồi dưỡng Toán để xem bài giảng, phiếu bài tập, luyện đề THPTQG, HSA, TSA và theo dõi chuyên cần.">
+  <meta name="theme-color" content="#013f93">
+  <title>Trung tâm bồi dưỡng Toán · Cổng Học Tập Số</title>
+  <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png?v=20261119_brand_v2">
+  <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16.png?v=20261119_brand_v2">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=20261119_brand_v2">
+  <link rel="canonical" href="https://mathcenter.example.com/app">
+  <meta property="og:type" content="website">
+  <meta property="og:locale" content="vi_VN">
+  <meta property="og:site_name" content="Trung tâm bồi dưỡng Toán">
+  <meta property="og:url" content="https://mathcenter.example.com/app">
+  <meta property="og:title" content="Trung tâm bồi dưỡng Toán · Cổng Học Tập Số">
+  <meta property="og:description" content="Đăng nhập Cổng Học Tập Số Trung tâm bồi dưỡng Toán để xem bài giảng, phiếu bài tập, luyện đề THPTQG, HSA, TSA và theo dõi chuyên cần.">
+  <meta property="og:image" content="https://mathcenter.example.com/og-cover.jpg?v=20261125_og_v1">
+  <meta property="og:image:secure_url" content="https://mathcenter.example.com/og-cover.jpg?v=20261125_og_v1">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Trung tâm bồi dưỡng Toán — Hiểu bản chất · Vững tư duy, không gian học tập số dành cho học sinh THCS và THPT">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Trung tâm bồi dưỡng Toán · Cổng Học Tập Số">
+  <meta name="twitter:description" content="Đăng nhập Cổng Học Tập Số Trung tâm bồi dưỡng Toán để xem bài giảng, phiếu bài tập, luyện đề THPTQG, HSA, TSA và theo dõi chuyên cần.">
+  <meta name="twitter:image" content="https://mathcenter.example.com/og-cover.jpg?v=20261125_og_v1">
+  <meta name="twitter:image:alt" content="Trung tâm bồi dưỡng Toán — Hiểu bản chất · Vững tư duy, không gian học tập số dành cho học sinh THCS và THPT">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Be+Vietnam+Pro:ital,wght@0,400;0,500;0,600;0,700;1,400;1,500&family=Literata:ital,opsz,wght@0,7..72,500;0,7..72,600;1,7..72,500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/app.css?v=92d6f772ca">
+  <link rel="stylesheet" href="/scrollbars.css?v=82e39cbdb8">
+</head>
+<body>
+  <a class="skip" href="#main">Đến nội dung chính</a>
+
+  <header class="top">
+    <button class="workspace-menu-toggle" id="workspace-menu-toggle" type="button" aria-label="Mở menu" aria-expanded="false" aria-controls="workspace-sidebar">
+      <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+    </button>
+    <a class="brand" href="/" aria-label="Trung tâm bồi dưỡng Toán · Trang chủ">
+      <div class="brand-logo-wrap">
+        <img src="/logo.png?v=20261119_brand_v2" width="44" height="44" alt="Logo Trung tâm bồi dưỡng Toán">
+      </div>
+      <div class="brand-text">
+        <span class="brand-title">Trung tâm bồi dưỡng Toán</span>
+        <span class="brand-subtitle">Hiểu bản chất - Vững tư duy</span>
+      </div>
+    </a>
+    
+    <div class="header-right">
+      <button id="logout" hidden type="button" aria-label="Đăng xuất" title="Đăng xuất">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+        <span>Đăng xuất</span>
+      </button>
+    </div>
+  </header>
+
+  <div id="status" role="status" aria-live="polite"></div>
+
+  <main id="main">
+    <div class="auth-wrapper">
+      <div class="auth-container">
+        <!-- Cột Ảnh Cover Nhận diện Trung tâm bồi dưỡng Toán -->
+        <aside class="auth-showcase" id="auth-showcase" aria-label="Trung tâm bồi dưỡng Toán">
+          <img
+            class="auth-cover-img"
+            src="/og-cover.jpg?v=20261125_og_v1"
+            width="1200"
+            height="630"
+            alt="Trung tâm bồi dưỡng Toán — Hiểu bản chất · Vững tư duy"
+          >
+        </aside>
+
+        <!-- Cột Thẻ Đăng nhập & Xác thực -->
+        <div class="auth-card-wrapper">
+          <!-- Bảng Đăng nhập -->
+          <section id="login" class="login-panel">
+            <div class="auth-header">
+              <div class="auth-logo-badge">
+                <img src="/logo.png?v=20261119_brand_v2" width="52" height="52" alt="Logo Trung tâm bồi dưỡng Toán">
+              </div>
+              <h1>Đăng nhập lớp học</h1>
+              <p class="muted">Dành cho Học sinh, Phụ huynh và Giáo viên</p>
+            </div>
+
+            <button id="google" class="google-btn wide" type="button" disabled>
+              <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/><path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/><path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z"/><path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z"/></svg>
+              <span>Tiếp tục bằng tài khoản Google</span>
+            </button>
+
+            <div class="separator"><span>hoặc tiếp tục bằng email</span></div>
+
+            <form id="email-form" method="post" action="/login">
+              <label>
+                <span>Địa chỉ email</span>
+                <input name="email" type="email" autocomplete="email" required maxlength="254" placeholder="hocsinh@example.com" disabled>
+              </label>
+              <div class="auth-password-row">
+                <label>
+                  <span>Mật khẩu</span>
+                  <input name="password" type="password" autocomplete="current-password" required minlength="8" maxlength="128" placeholder="••••••••" disabled>
+                </label>
+                <label id="confirm-label" hidden>
+                  <span>Xác nhận mật khẩu</span>
+                  <input name="confirm" type="password" autocomplete="new-password" minlength="8" maxlength="128" placeholder="••••••••" disabled>
+                </label>
+              </div>
+              <label id="register-consent-label" class="consent-check" hidden>
+                <input name="consent" type="checkbox" disabled>
+                <span>Tôi đồng ý với <a href="/chinh-sach-bao-mat.html" target="_blank" rel="noopener">Chính sách bảo vệ dữ liệu cá nhân</a> và <a href="/dieu-khoan-su-dung.html" target="_blank" rel="noopener">Điều khoản sử dụng</a> (học sinh dưới 16 tuổi đã có đồng ý của phụ huynh).</span>
+              </label>
+              <button id="email-submit" class="primary wide" type="submit" disabled>Đăng nhập</button>
+            </form>
+
+            <div class="auth-footer-actions">
+              <button id="toggle-register" class="text-button" type="button" disabled>Chưa có tài khoản? Đăng ký mới</button>
+              <button id="reset-password" class="text-button" type="button" disabled>Quên mật khẩu?</button>
+            </div>
+
+            <div id="demo-entry-box" class="mc-demo-entry-box" hidden>
+              <div class="mc-demo-entry-head">
+                <strong>Chế độ Demo tương tác</strong>
+                <span>Dữ liệu mẫu lưu trên trình duyệt</span>
+              </div>
+              <div class="mc-demo-entry-controls">
+                <select id="demo-role-select" aria-label="Chọn vai trò trải nghiệm Demo" disabled>
+                  <option value="admin">Quản trị viên &amp; Giáo viên</option>
+                  <option value="student">Học sinh (Trần Gia Bảo)</option>
+                  <option value="parent">Phụ huynh (Trần Văn Hùng)</option>
+                </select>
+                <button id="demo-enter-btn" class="primary" type="button" disabled>Trải nghiệm bản Demo</button>
+              </div>
+            </div>
+
+          </section>
+
+          <!-- Bảng Xác nhận Đồng ý Lần đầu cho Tài khoản Google mới -->
+          <section id="consent-panel" class="login-panel" hidden>
+            <div class="auth-header">
+              <div class="auth-security-icon">
+                <svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+              </div>
+              <h1>Hoàn tất đăng ký bằng Google</h1>
+              <div class="otp-target-card" id="consent-target-card" hidden>
+                <span id="consent-description"></span>
+              </div>
+            </div>
+
+            <form id="google-consent-form" method="post" action="/login">
+              <label id="google-consent-label" class="consent-check">
+                <input name="consent" type="checkbox" disabled>
+                <span>Tôi đồng ý với <a href="/chinh-sach-bao-mat.html" target="_blank" rel="noopener">Chính sách bảo vệ dữ liệu cá nhân</a> và <a href="/dieu-khoan-su-dung.html" target="_blank" rel="noopener">Điều khoản sử dụng</a> của Trung tâm bồi dưỡng Toán (học sinh dưới 16 tuổi đã có đồng ý của phụ huynh).</span>
+              </label>
+              <button id="google-consent-submit" class="primary wide" type="submit" disabled>Đồng ý &amp; Nhận mã xác minh OTP</button>
+            </form>
+
+            <div class="auth-footer-actions">
+              <button id="cancel-consent" class="text-button" type="button" disabled>← Đổi sang tài khoản khác</button>
+            </div>
+          </section>
+
+          <!-- Bảng Nhập OTP Xác Minh -->
+          <section id="otp-panel" class="login-panel" hidden>
+            <div class="auth-header">
+              <div class="auth-security-icon">
+                <svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+              </div>
+              <h1>Xác minh danh tính</h1>
+              <div class="otp-target-card" id="otp-target-card" hidden>
+                <span id="otp-description"></span>
+              </div>
+            </div>
+
+            <form id="otp-form" method="post" action="/login">
+              <label>
+                <span id="otp-code-label" class="field-label">Nhập mã gồm 6 chữ số</span>
+                <div class="otp-digit-grid"><input class="otp-digit-box" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="one-time-code" maxlength="6" placeholder="0" aria-label="Chữ số thứ 1" data-otp-index="0" disabled><input class="otp-digit-box" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="1" placeholder="0" aria-label="Chữ số thứ 2" data-otp-index="1" disabled><input class="otp-digit-box" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="1" placeholder="0" aria-label="Chữ số thứ 3" data-otp-index="2" disabled><input class="otp-digit-box" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="1" placeholder="0" aria-label="Chữ số thứ 4" data-otp-index="3" disabled><input class="otp-digit-box" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="1" placeholder="0" aria-label="Chữ số thứ 5" data-otp-index="4" disabled><input class="otp-digit-box" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="1" placeholder="0" aria-label="Chữ số thứ 6" data-otp-index="5" disabled></div><input name="code" type="text" class="otp-hidden-code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" tabindex="-1" aria-hidden="true" required disabled>
+              </label>
+              <button class="primary wide" type="submit" disabled>Xác nhận và vào lớp</button>
+            </form>
+
+            <div class="auth-footer-actions">
+              <button id="resend" class="text-button" type="button" disabled>Gửi lại mã xác minh</button>
+              <button id="cancel-auth" class="text-button" type="button" disabled>← Đổi sang tài khoản khác</button>
+            </div>
+          </section>
+
+          <!-- Biểu mẫu hoàn thiện hồ sơ & chọn lớp (Tài khoản mới hoặc Cần sửa) -->
+          <section id="onboarding-panel" class="onboarding-panel" hidden></section>
+
+          <!-- Màn hình trạng thái Chờ Quản trị viên phê duyệt -->
+          <section id="pending-panel" class="pending-card" hidden></section>
+        </div>
+      </div>
+    </div>
+
+    <!-- Không gian học tập Workspace -->
+    <section id="workspace" hidden>
+      <div class="app-frame">
+        <div id="workspace-menu-backdrop" class="workspace-menu-backdrop" aria-hidden="true"></div>
+        <aside class="workspace-sidebar" id="workspace-sidebar">
+          <div class="workspace-drawer-heading">
+            <div><strong id="workspace-drawer-title">Trung tâm bồi dưỡng Toán</strong><span>Không gian học tập</span></div>
+            <button id="workspace-menu-close" type="button" aria-label="Đóng menu"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 5l14 14M19 5 5 19"/></svg></button>
+          </div>
+          <div id="workspace-menu-panel">
+          <nav id="navigation" aria-label="Chức năng chính"></nav>
+          <button type="button" class="user-badge" id="user-badge-container" hidden aria-label="Cài đặt tài khoản cá nhân" title="Cài đặt tài khoản cá nhân">
+            <span id="account-label"></span>
+          </button>
+          </div>
+        </aside>
+
+        <div id="content" class="content" tabindex="-1"></div>
+      </div>
+    </section>
+  </main>
+
+  <dialog id="editor" aria-labelledby="editor-title">
+    <form method="dialog">
+      <button class="dialog-close" aria-label="Đóng hộp thoại">×</button>
+    </form>
+    <div id="editor-content"></div>
+  </dialog>
+
+  <script type="module" src="/app.js?v=78c36d9204"></script>
+</body>
+</html>
