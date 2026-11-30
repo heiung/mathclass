@@ -1201,8 +1201,8 @@ body:has(#otp-panel:not([hidden])) #status {
   }
   .auth-footer-actions .text-button {
     min-height: 32px;
-    padding: 4px 8px;
-    font-size: 0.82rem;
+    padding: 4px 2px;
+    font-size: 0.8rem;
   }
 }
 
@@ -1360,16 +1360,22 @@ textarea {
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 4px 12px;
+  gap: 4px 8px;
   margin-top: 14px;
   padding-top: 10px;
   border-top: 1px solid var(--border);
   text-align: center;
 }
 .auth-footer-actions .text-button {
-  padding: 6px 4px;
+  padding: 6px 2px;
   min-height: 40px;
-  font-size: 0.85rem;
+  font-size: 0.8125rem;
+  white-space: nowrap;
+}
+@media (min-width: 981px) {
+  .auth-footer-actions {
+    flex-wrap: nowrap;
+  }
 }
 
 /* Checkboxes & Radios */
