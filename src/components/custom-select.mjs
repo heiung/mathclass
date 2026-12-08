@@ -53,9 +53,9 @@ export function closeActiveCustomSelect({ restoreFocus = false } = {}) {
 
 export function upgradeSelect(selectEl) {
   if (!selectEl || selectEl.tagName !== 'SELECT') return null;
-  if (selectEl._ltchSelectController) {
-    selectEl._ltchSelectController.sync();
-    return selectEl._ltchSelectController;
+  if (selectEl._mcSelectController) {
+    selectEl._mcSelectController.sync();
+    return selectEl._mcSelectController;
   }
   if (selectEl.dataset.mcUpgraded === '1' || !selectEl.isConnected || !selectEl.parentNode) return null;
   selectEl.dataset.mcUpgraded = '1';
@@ -579,7 +579,7 @@ export function upgradeSelect(selectEl) {
     close: closePopover
   };
 
-  selectEl._ltchSelectController = controller;
+  selectEl._mcSelectController = controller;
   syncTrigger();
   return controller;
 }

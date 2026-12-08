@@ -4,6 +4,8 @@ import { ApiError, demand, isAdmin, data } from './policy.mjs';
 import { readJson, json } from './http.mjs';
 import { invalidateFirebaseIdentityCache } from './firebase-identity.mjs';
 import { invalidateSupabaseSessionCache } from './supabase-stores.mjs';
+import { invalidateD1SessionCache } from './d1-stores.mjs';
+import { flushSubmittedAttemptsToSupabase } from './d1-supabase-sync.mjs';
 import { normalizeLogRoute } from './safe-log.mjs';
 import { hasYoutubeConfig } from './youtube.mjs';
 import { collectInfrastructureQuotas, recordOpsUsageSample } from './ops-quotas.mjs';
@@ -125,7 +127,11 @@ export function classifyAuditRequest(method = 'GET', path = '/', statusCode = 20
     return { shouldLog: false };
   }
 
-  if (m === 'POST' && status < 400 && (/\/files\/[^/]+\/chunks$/.test(p) || /\/attempts\/[^/]+\/draft$/.test(p))) {
+  if (
+    m === 'POST' &&
+    status < 400 &&
+    (/\/files\/[^/]+\/chunks$/.test(p) || /\/attempts\/[^/]+\/draft$/.test(p) || /^\/api\/exams\/[^/]+\/draft$/.test(p))
+  ) {
     return { shouldLog: false };
   }
 
@@ -151,7 +157,7 @@ export function classifyAuditRequest(method = 'GET', path = '/', statusCode = 20
       ? /^\/api\/notices\/([A-Za-z0-9_-]+)\/files\/([A-Za-z0-9_-]+)$/.exec(p)
       : null;
   const isKeyMediaRead = Boolean(
-    lessonMediaReadMatch || solutionMediaReadMatch || sourceDownloadReadMatch || noticeFileReadMatch
+    lessonMediaReadMatch || solutionMediaReadMatch || sourceDownloadReadMatch || noticeFileReadMatch || (m === 'GET' && p === '/api/profile/export')
   );
 
   if (m !== 'POST' && !isAuthPath && !isKeyMediaRead && status < 400) {
@@ -256,6 +262,21 @@ export function classifyAuditRequest(method = 'GET', path = '/', statusCode = 20
       summary = 'Truy cập quy trình ghi danh';
     }
     targetType = 'enrollment';
+  } else if (p === '/api/profile/export') {
+    category = 'auth';
+    action = 'profile.export';
+    summary = 'Tải bản sao dữ liệu cá nhân';
+    targetType = 'account';
+  } else if (p === '/api/profile/data-requests') {
+    category = 'auth';
+    action = 'data_rights.submit';
+    summary = 'Gửi hoặc cập nhật phiếu yêu cầu quyền dữ liệu cá nhân';
+    targetType = 'account';
+  } else if (p === '/api/admin/data-requests') {
+    category = 'admin';
+    action = 'data_rights.resolve';
+    summary = 'Xử lý phiếu yêu cầu quyền dữ liệu cá nhân';
+    targetType = 'account';
   } else if (p === '/api/profile') {
     category = 'auth';
     action = 'profile.update';
@@ -951,7 +972,7 @@ function parseLogFilters(url, now) {
   const outcome = AUDIT_OUTCOMES.has(rawOutcome) ? rawOutcome : 'all';
   const search = sanitizeSearchToken(sp.get('search') || '');
   const hoursRaw = sp.get('hours') || '24';
-  const hours = hoursRaw === 'all' ? null : Math.min(24 * 180, Math.max(1, Number.parseInt(hoursRaw, 10) || 24));
+  const hours = hoursRaw === 'all' ? null : Math.min(24 * 366, Math.max(1, Number.parseInt(hoursRaw, 10) || 24));
   const sinceTs = hours === null ? null : now - hours * 3600000;
   const limit = Math.min(100, Math.max(10, Number.parseInt(sp.get('limit') || '40', 10) || 40));
   const offset = Math.max(0, Number.parseInt(sp.get('offset') || '0', 10) || 0);
@@ -1166,7 +1187,7 @@ function summarizePresenceAndSignals(rows, accountsByUid, now) {
 function parseHoursWindowParam(sp, defaultHours = '168') {
   const raw = sp.get('hours') || defaultHours;
   if (raw === 'all') return { hours: 'all', sinceTs: null };
-  const parsed = Math.min(24 * 365, Math.max(1, Number.parseInt(raw, 10) || Number.parseInt(defaultHours, 10) || 168));
+  const parsed = Math.min(24 * 366, Math.max(1, Number.parseInt(raw, 10) || Number.parseInt(defaultHours, 10) || 168));
   return { hours: parsed, sinceTs: null, _hoursNum: parsed };
 }
 
@@ -1946,8 +1967,25 @@ export async function handleAdminOperations(request, path, { db, actor, sessionI
 
   if (path === '/api/admin/operations/cleanup') {
     demand(request.method === 'POST', 405);
-    const removed = data(await db.rpc('mc_cleanup_expired_auth', {}));
-    return json({ ok: true, removed: Number(removed) || 0 });
+    let totalRemoved = Number(data(await db.rpc('mc_cleanup_expired_auth', {}))) || 0;
+    if (db?._d1) {
+      const cutoff = now - 86_400_000;
+      try {
+        const [sRes, rRes, pRes] = await Promise.all([
+          db._d1.prepare('DELETE FROM sessions WHERE expires_at < ?').bind(cutoff).run(),
+          db._d1.prepare('DELETE FROM rate_limits WHERE expires_at < ?').bind(cutoff).run(),
+          db._d1.prepare('DELETE FROM active_presence WHERE last_seen_at < ?').bind(cutoff).run()
+        ]);
+        totalRemoved +=
+          Number(sRes?.meta?.changes || 0) +
+          Number(rRes?.meta?.changes || 0) +
+          Number(pRes?.meta?.changes || 0);
+      } catch {}
+      if (db?._supabase) {
+        await flushSubmittedAttemptsToSupabase(db._d1, db._supabase, { batchSize: 100, force: true, now }).catch(() => {});
+      }
+    }
+    return json({ ok: true, removed: totalRemoved });
   }
 
   if (path === '/api/admin/operations/revoke-session') {
@@ -1964,6 +2002,7 @@ export async function handleAdminOperations(request, path, { db, actor, sessionI
 
     data(await db.from('mc_sessions').delete().eq('id', targetSessionId));
     invalidateSupabaseSessionCache(targetSessionId);
+    invalidateD1SessionCache(targetSessionId);
     await removeActivePresence(db, targetSessionId);
     if (existing.uid) invalidateFirebaseIdentityCache(existing.uid);
 

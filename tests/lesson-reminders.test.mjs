@@ -97,7 +97,7 @@ test('all email templates and OTP link directly to their target portal pages ins
  assert.ok(otp.htmlBody.includes('https://mathcenter.example.com/overview'));
  assert.doesNotMatch(otp.body,/\/app\b/);assert.doesNotMatch(otp.htmlBody,/\/app\b/);
  const cases=[
-  ['staff_request',{role_label:'Trợ giảng',full_name:'Lê Hoàng Nam',user_email:'dat@example.invalid'},'https://mathcenter.example.com/admin/staff'],
+  ['staff_request',{role_label:'Trợ giảng',full_name:'Nguyễn Minh Khôi',user_email:'dat@example.invalid'},'https://mathcenter.example.com/admin/staff'],
   ['urgent_admin_alert',{full_name:'Minh',class_name:'Lớp 6A',school_year_name:'2026 - 2027',request_time:'22:00'},'https://mathcenter.example.com/enrollments'],
   ['revision_request',{full_name:'Minh',class_name:'Lớp 6A',admin_notes:'Cập nhật số điện thoại'},'https://mathcenter.example.com/onboarding'],
   ['approval_notice',{full_name:'Minh',class_name:'Lớp 12A',class_id:'class-12a1',school_year_name:'2026 - 2027'},'https://mathcenter.example.com/class/class-12a1'],

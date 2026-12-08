@@ -10,7 +10,7 @@ import {createGoogleDrive,DriveError} from '../worker/google-drive.mjs';
 import {createAuthorization,exchangeCode,validateClient,ConnectError} from './drive-connect-core.mjs';
 import {createDriveConnectHandler} from './drive-connect-server.mjs';
 
-const accountId=process.env.CLOUDFLARE_ACCOUNT_ID||'',project=process.env.CLOUDFLARE_PAGES_PROJECT||'mathclass-api';
+const accountId=(process.env.CLOUDFLARE_ACCOUNT_ID || ''),project='mc-api';
 const secretNames=['GOOGLE_DRIVE_CLIENT_ID','GOOGLE_DRIVE_CLIENT_SECRET','GOOGLE_DRIVE_REFRESH_TOKEN'];
 const root=path.resolve(import.meta.dirname,'..');
 const npxPath=path.join(path.dirname(process.execPath),'node_modules','npm','bin','npx-cli.js');
@@ -29,7 +29,7 @@ async function wrangler(args,input){
 }
 async function verifyDestination(){
  const who=await wrangler(['whoami']);
- if(!who.toLowerCase().includes(`associated with the email ${(process.env.ADMIN_EMAIL||'admin@example.com').toLowerCase()}.`)||!who.includes(accountId))throw new ConnectError('wrong_cloudflare_account');
+ if(!who.toLowerCase().includes('associated with the email admin@example.com.')||!who.includes(accountId))throw new ConnectError('wrong_cloudflare_account');
  const listed=await wrangler(['pages','secret','list','--project-name',project]);
  if(secretNames.some(name=>new RegExp(`(?:^|\\s)${name}(?:\\s|:)`,'m').test(listed)))throw new ConnectError('secret_exists');
 }

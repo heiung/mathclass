@@ -1,6 +1,7 @@
 // Copyright (c) 2026 HeiuNG. All Rights Reserved.
 import { logSafeError } from './safe-log.mjs';
 import { createSupabaseSessionStore } from './supabase-stores.mjs';
+import { createD1SessionStore } from './d1-stores.mjs';
 import { ApiError, demand, id, string, timestamp } from './policy-primitives.mjs';
 
 export { ApiError, demand, id, string, timestamp };
@@ -108,6 +109,12 @@ export const data=r=>{
 };
 export async function verifyActiveMediaSession(db,{uid,sessionIdHash,now=Date.now(),cache=false}){
  demand(db&&typeof sessionIdHash==='string'&&/^[a-f0-9]{64}$/.test(sessionIdHash),403,'Phiên đăng nhập đã hết hạn hoặc bị thu hồi.');
+ if(db._d1){
+  const rec=await createD1SessionStore(db._d1,{cache,clock:()=>now}).get(sessionIdHash);
+  const expiresAt=Number(rec?.expiresAt);
+  demand(rec&&rec.uid===uid&&Number.isSafeInteger(expiresAt)&&now<expiresAt,403,'Phiên đăng nhập đã hết hạn hoặc bị thu hồi.');
+  return {id:sessionIdHash,uid:rec.uid,expires_at:expiresAt};
+ }
  if(cache){
   const cached=await createSupabaseSessionStore(db,{cache:true,clock:()=>now}).get(sessionIdHash);
   const expiresAt=Number(cached?.expiresAt);

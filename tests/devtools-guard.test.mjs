@@ -247,7 +247,7 @@ test('resolveContextMenuItems provides compact browser-like menus without Inspec
   );
 
   const imgItems = resolveContextMenuItems({
-    imageSrc: 'https://mathcenter.example.com/practice-covers/thptqg.webp',
+    imageSrc: 'https://mathcenter.example.com/practice-covers/thptqg.png',
     historyLength: 2
   });
   noInspect(imgItems);

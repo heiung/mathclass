@@ -579,7 +579,7 @@ export function renderClassNoticesWorkspace({
 
   function syncCategoryFilter() {
     if (categorySelect.value !== selectedCategory) categorySelect.value = selectedCategory;
-    categorySelect._ltchSelectController?.sync?.();
+    categorySelect._mcSelectController?.sync?.();
   }
 
   const toolbar = noticeEl(

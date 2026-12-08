@@ -1,6 +1,6 @@
 // Copyright (c) 2026 HeiuNG. All Rights Reserved.
 import {promotion} from './promotion-handler.mjs';
-import {practiceRooms} from './practice-rooms.mjs';
+import {practiceRooms,invalidatePracticeMetadataCache} from './practice-rooms.mjs';
 import {validateQuestions} from './questions.mjs';
 import {deliverNotification} from './mail-queue.mjs';
 import {queueAttendanceMail} from './attendance-mail.mjs';
@@ -9,6 +9,7 @@ import { randomUUID } from 'node:crypto';
 import {createClient} from '@supabase/supabase-js';
 import {createSupabaseRepository,invalidateSupabaseActorCache} from './supabase-repository.mjs';
 import {invalidateSupabaseSessionCache} from './supabase-stores.mjs';
+import {invalidateD1SessionCache} from './d1-stores.mjs';
 import {invalidateFirebaseIdentityCache} from './firebase-identity.mjs';
 import {ApiError,demand,id,string,timestamp,data,isAdmin,staffCan,classCanRead,studentScope,canReadStudentRecord,isMissingPendingStaffSchemaError} from './policy.mjs';
 import {logSafeError} from './safe-log.mjs';
@@ -29,6 +30,7 @@ import {isLegacyHomeworkReviewRow, isMissingAssignmentNotifiedColumnError} from 
 import {loadAssignmentReviews, saveAssignmentReviewsBatch, markAssignmentReviewsNotified} from './assignment-reviews.mjs';
 import {sendAssignmentPostedEmails, sendAssignmentReviewEmails} from './assignment-mail.mjs';
 import {handleAdminOperations} from './ops-telemetry.mjs';
+import {handleDataRightsRoutes} from './data-rights.mjs';
 
 const roles=['admin','teacher','assistant','student','parent'];
 const assistantDefaultPermissions=['schedule.manage','attendance.write','materials.write','assignments.write','practice.manage','notices.write','messages.write'];
@@ -65,12 +67,13 @@ function scheduleChange(b) {
  } catch(e) {throw new ApiError(400,e.message);}
 }
 
-export async function business(request,path,{db,actor,session=null,sessionId=null,env,openDrive,openYoutube}) {
+export async function business(request,path,{db,actor,session=null,sessionId=null,env,limit=null,d1=null,openDrive,openYoutube,cache=false,ctx=null}) {
  const method=request.method,now=Date.now(),repo=createSupabaseRepository(db);
  const opsResponse=await handleAdminOperations(request,path,{db,actor,session,sessionId,env});if(opsResponse)return opsResponse;
+ const dataRightsResponse=await handleDataRightsRoutes(request,path,{db,actor,env,limit,d1,now});if(dataRightsResponse)return dataRightsResponse;
  const noticeResponse=await noticeHandler(request,path,{db,actor,session,env,openDrive});if(noticeResponse)return noticeResponse;
  const psolResponse=await practiceSolutions(request,path,{db,actor,session,env,openDrive,openYoutube});if(psolResponse)return psolResponse;
- const practiceResponse=await practiceRooms(request,path,{db,actor,session,env,openDrive,openYoutube});if(practiceResponse)return practiceResponse;
+ const practiceResponse=await practiceRooms(request,path,{db,actor,session,env,openDrive,openYoutube,cache,ctx});if(practiceResponse)return practiceResponse;
  const lessonResponse=await lessons(request,path,{db,actor,session,env,openDrive,openYoutube});if(lessonResponse)return lessonResponse;
  const forumResponse=await forum(request,path,{db,actor,env,openDrive});if(forumResponse)return forumResponse;
  const admin=()=>demand(isAdmin(actor));
@@ -161,6 +164,7 @@ export async function business(request,path,{db,actor,session=null,sessionId=nul
     enrollment_open:true
    }));
    await assignActiveStaffToClass(db,newId);
+   invalidatePracticeMetadataCache();
    try{await syncDriveWorkspace({db,env});}catch{console.warn('MC_DRIVE_SYNC_FAILED');}
    const slug=classCohortSlug({id:newId,name,schoolYearId});
    return json({ok:true,item:{id:newId,name,schoolYearId,cohortSlug:slug,routePath:`/class/${slug}`}},201);
@@ -170,6 +174,7 @@ export async function business(request,path,{db,actor,session=null,sessionId=nul
    const archiveFlag=b.action==='archive_class';
    const rows=data(await db.from('mc_classes').update({archived:archiveFlag,enrollment_open:!archiveFlag}).eq('id',targetId).select('id'));
    demand(rows?.length===1,404,'Không tìm thấy lớp học.');
+   invalidatePracticeMetadataCache();
    return json({ok:true});
   }
   if(b.action==='delete_archived_class'){
@@ -184,6 +189,7 @@ export async function business(request,path,{db,actor,session=null,sessionId=nul
    }else{
     data(rpcRes);
    }
+   invalidatePracticeMetadataCache();
    return json({ok:true});
   }
   throw new ApiError(400,'Thao tác niên khóa không hợp lệ.');
@@ -340,6 +346,7 @@ export async function business(request,path,{db,actor,session=null,sessionId=nul
      if(pq&&typeof pq.delete==='function')await pq.delete().eq('uid',b.uid);
     }catch{}
     invalidateSupabaseSessionCache(b.uid);
+    invalidateD1SessionCache(b.uid);
     invalidateFirebaseIdentityCache(b.uid);
    }
    return json({ok:true});
@@ -349,17 +356,20 @@ export async function business(request,path,{db,actor,session=null,sessionId=nul
   demand(method==='POST',405);const b=await readJson(request);demand(/^\d{4}-\d{2}-\d{2}$/.test(b.startsOn)&&/^\d{4}-\d{2}-\d{2}$/.test(b.endsOn)&&b.endsOn>b.startsOn,400,'Ngày năm học không hợp lệ.');
   const yStart=b.startsOn.slice(0,4),yEnd=b.endsOn.slice(0,4);
   const yearId=`year-${yStart}-${yEnd}-${randomUUID().slice(0,6)}`;
-  data(await db.from('mc_school_years').insert({id:yearId,name:string(b.name,100),starts_on:b.startsOn,ends_on:b.endsOn}));return json({ok:true},201);
+  data(await db.from('mc_school_years').insert({id:yearId,name:string(b.name,100),starts_on:b.startsOn,ends_on:b.endsOn}));
+  invalidatePracticeMetadataCache();
+  return json({ok:true},201);
  }
  if(path==='/api/admin/classes'){
   admin();if(method==='GET')return json({items:await repo.classesFor(actor)});
   demand(method==='POST',405);const b=await readJson(request);
-  if(b.id){const rows=data(await db.from('mc_classes').update({name:className(string(b.name,120))}).eq('id',id(b.id)).eq('archived',false).select('id'));demand(rows.length===1,404);return json({ok:true});}
+  if(b.id){const rows=data(await db.from('mc_classes').update({name:className(string(b.name,120))}).eq('id',id(b.id)).eq('archived',false).select('id'));demand(rows.length===1,404);invalidatePracticeMetadataCache();return json({ok:true});}
   const schedule=b.scheduleSlots===undefined?{schedule:'',schedule_slots:[],reminders_enabled:true}:scheduleChange(b);
   const newClassId=randomUUID();
   data(await db.from('mc_classes').insert({id:newClassId,name:className(string(b.name,120)),school_year_id:id(b.schoolYearId),...schedule,enrollment_open:true}));
   await assignActiveStaffToClass(db,newClassId);
   invalidateSupabaseActorCache();
+  invalidatePracticeMetadataCache();
   try{await syncDriveWorkspace({db,env});}catch{console.warn('MC_DRIVE_SYNC_FAILED');}
   return json({ok:true},201);
  }

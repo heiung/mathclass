@@ -2,12 +2,14 @@
 'use strict';
 
 const { escapeHtml, renderHtmlLayout } = require('./email-layout.cjs');
-const SITE_URL = process.env.APP_URL || 'https://mathcenter.example.com';
+const SITE_URL = 'https://mathcenter.example.com';
 const OVERVIEW_URL = `${SITE_URL}/overview`;
 const LOGIN_URL = `${SITE_URL}/login`;
 const ONBOARDING_URL = `${SITE_URL}/onboarding`;
 const ADMIN_STAFF_URL = `${SITE_URL}/admin/staff`;
 const ENROLLMENTS_URL = `${SITE_URL}/enrollments`;
+const SETTINGS_PRIVACY_URL = `${SITE_URL}/settings/privacy`;
+const ADMIN_URL = `${SITE_URL}/admin`;
 
 function buildClassActionUrl(fields, tabSegment = '') {
   const classId = resolveField(fields, 'class_id');
@@ -61,7 +63,7 @@ const attendanceStatusColors = {
   present: {badgeBg: '#dcfce7', badgeColor: '#166534'},
   absent: {badgeBg: '#fee2e2', badgeColor: '#991b1b'},
   late: {badgeBg: '#fef3c7', badgeColor: '#92400e'},
-  excused: {badgeBg: '#eaf1fc', badgeColor: '#013f93'}
+  excused: {badgeBg: '#eaf1fc', badgeColor: '#0b5cc9'}
 };
 
 const assignmentReviewStatusConfig = {
@@ -137,7 +139,7 @@ const NOTICE_META_PREFIX_RE = /^\[\[mc-notice:([^\]]+)\]\](?:\r?\n)?([\s\S]*)$/i
 const noticeCategoryStyles = {
   important: { label: 'Quan trọng / Khẩn', badgeText: 'Thông báo quan trọng', badgeBg: '#fee2e2', badgeColor: '#991b1b', calloutBg: '#fef2f2', calloutBorder: '#fca5a5', calloutAccent: '#dc2626' },
   schedule: { label: 'Lịch học & Học bù', badgeText: 'Thông báo lịch học', badgeBg: '#dcfce7', badgeColor: '#166534', calloutBg: '#f0fdf4', calloutBorder: '#bbf7d0', calloutAccent: '#16a34a' },
-  homework: { label: 'Bài tập & Học liệu', badgeText: 'Bài tập & Học liệu', badgeBg: '#eaf1fc', badgeColor: '#17447d', calloutBg: '#f8fbff', calloutBorder: '#bfdbfe', calloutAccent: '#2563eb' },
+  homework: { label: 'Bài tập & Học liệu', badgeText: 'Bài tập & Học liệu', badgeBg: '#eaf1fc', badgeColor: '#094db0', calloutBg: '#f8fbff', calloutBorder: '#bfdbfe', calloutAccent: '#2563eb' },
   exam: { label: 'Kiểm tra & Đánh giá', badgeText: 'Kiểm tra & Đánh giá', badgeBg: '#fef3c7', badgeColor: '#92400e', calloutBg: '#fffbeb', calloutBorder: '#fde68a', calloutAccent: '#d97706' },
   general: { label: 'Thông báo chung', badgeText: 'Thông báo lớp học', badgeBg: '#e0f2fe', badgeColor: '#075985', calloutBg: '#f8fafc', calloutBorder: '#cbd5e1', calloutAccent: '#0284c7' }
 };
@@ -193,7 +195,7 @@ const templates = {
       '',
       'Trân trọng,',
       'Ban Quản trị — Trung tâm bồi dưỡng Toán',
-      'Hỗ trợ kỹ thuật: admin@example.com'
+      'Hỗ trợ kỹ thuật: lienhe@example.com'
     ].join('\n'),
     renderHtml(fields) {
       const fullName = resolveField(fields, 'full_name');
@@ -331,7 +333,7 @@ const templates = {
       '',
       'Trân trọng,',
       'Ban Quản trị — Trung tâm bồi dưỡng Toán',
-      'Hỗ trợ kỹ thuật: admin@example.com'
+      'Hỗ trợ kỹ thuật: lienhe@example.com'
     ].join('\n'),
     renderHtml(fields) {
       const fullName = resolveField(fields, 'full_name');
@@ -382,7 +384,7 @@ const templates = {
       '- Học sinh: {{full_name}}',
       '- Lớp học: {{class_name}}',
       '- Năm học: {{school_year_name}}',
-      '- Giáo viên phụ trách môn Toán: GV. Nguyễn Minh Anh',
+      '- Giáo viên phụ trách môn Toán: Đội ngũ Giáo viên Trung tâm bồi dưỡng Toán',
       '- Lịch học định kỳ: {{schedule}}',
       '',
       'QUYỀN LỢI HỌC TẬP ĐÃ ĐƯỢC KÍCH HOẠT',
@@ -398,7 +400,7 @@ const templates = {
       '',
       'Trân trọng,',
       'Ban Quản trị — Trung tâm bồi dưỡng Toán',
-      'Hỗ trợ kỹ thuật: admin@example.com'
+      'Hỗ trợ kỹ thuật: lienhe@example.com'
     ].join('\n'),
     renderHtml(fields) {
       const fullName = resolveField(fields, 'full_name');
@@ -418,7 +420,7 @@ const templates = {
           { label: 'Học sinh', value: fullName },
           { label: 'Lớp học', value: className },
           { label: 'Năm học', value: schoolYear },
-          { label: 'Giáo viên phụ trách', value: 'GV. Nguyễn Minh Anh (Môn Toán)' },
+          { label: 'Giáo viên phụ trách', value: 'Đội ngũ Giáo viên Toán' },
           { label: 'Lịch học định kỳ', value: schedule, full: true }
         ],
         bulletsTitle: 'Quyền lợi học tập đã mở trên hệ thống',
@@ -545,7 +547,7 @@ const templates = {
       'Xem thông báo và tệp đính kèm tại: {{notice_url}}',
       '',
       'Ban Quản trị — Trung tâm bồi dưỡng Toán',
-      'Hỗ trợ kỹ thuật: admin@example.com'
+      'Hỗ trợ kỹ thuật: lienhe@example.com'
     ].join('\n'),
     renderHtml(fields) {
       const studentName = resolveField(fields, 'student_name') || 'em';
@@ -574,7 +576,7 @@ const templates = {
         ],
         calloutHtml: `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:14px 0;">
           <tr><td bgcolor="${meta.style.calloutBg}" style="background-color:${meta.style.calloutBg};border:1px solid ${meta.style.calloutBorder};border-left:4px solid ${meta.style.calloutAccent};border-radius:8px;padding:14px 16px;">
-            <div style="font-size:16px;font-weight:700;color:#082c60;line-height:1.4;margin-bottom:8px;overflow-wrap:anywhere;word-break:break-word;">${escapeHtml(noticeTitle)}</div>
+            <div style="font-size:16px;font-weight:700;color:#073f94;line-height:1.4;margin-bottom:8px;overflow-wrap:anywhere;word-break:break-word;">${escapeHtml(noticeTitle)}</div>
             <div style="font-size:15px;line-height:1.62;color:#1e3350;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;">${escapeHtml(cleanBody).replace(/\r\n?|\n/g, '<br>')}</div>
           </td></tr>
         </table>`,
@@ -614,7 +616,7 @@ const templates = {
       '',
       'Trân trọng,',
       'Thầy/Cô — Trung tâm bồi dưỡng Toán',
-      'Hỗ trợ kỹ thuật: admin@example.com'
+      'Hỗ trợ kỹ thuật: lienhe@example.com'
     ].join('\n'),
     renderHtml(fields) {
       const className = resolveField(fields, 'class_name');
@@ -635,15 +637,15 @@ const templates = {
         preheader: `Bài tập về nhà ${className}: ${assignmentTitle}.`,
         badgeText: 'Bài tập về nhà',
         badgeBg: '#eaf1fc',
-        badgeColor: '#013f93',
+        badgeColor: '#0b5cc9',
         title: `Bài tập về nhà — ${className}`,
         greetingHtml: fields._greetingHtml || buildRecipientGreeting(fields.recipient_role, fields.student_name).html,
         leadHtml: `<strong>${escapeHtml(senderName)}</strong> vừa đăng tải bài tập về nhà mới cho lớp <strong>${escapeHtml(className)}</strong>. Vui lòng xem kỹ yêu cầu bên dưới để chuẩn bị và làm bài đầy đủ.`,
         infoTitle: 'Thông tin bài tập',
         infoRows,
         calloutHtml: `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:14px 0;">
-          <tr><td bgcolor="#f8fbff" style="background-color:#f8fbff;border:1px solid #bfdbfe;border-left:4px solid #013f93;border-radius:8px;padding:14px 16px;">
-            <div style="font-size:13px;font-weight:700;line-height:1.4;color:#082c60;margin-bottom:8px;">Nội dung yêu cầu cần làm</div>
+          <tr><td bgcolor="#f8fbff" style="background-color:#f8fbff;border:1px solid #bfdbfe;border-left:4px solid #0b5cc9;border-radius:8px;padding:14px 16px;">
+            <div style="font-size:13px;font-weight:700;line-height:1.4;color:#073f94;margin-bottom:8px;">Nội dung yêu cầu cần làm</div>
             <div style="font-size:15px;line-height:1.62;color:#1e3350;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;">${escapeHtml(instructionsDisplay).replace(/\r\n?|\n/g, '<br>')}</div>
           </td></tr>
         </table>`,
@@ -677,7 +679,7 @@ const templates = {
       '',
       'Trân trọng,',
       'Thầy/Cô — Trung tâm bồi dưỡng Toán',
-      'Hỗ trợ kỹ thuật: admin@example.com'
+      'Hỗ trợ kỹ thuật: lienhe@example.com'
     ].join('\n'),
     renderHtml(fields) {
       const studentName = resolveField(fields, 'student_name') || 'em';
@@ -727,6 +729,228 @@ const templates = {
         footerNote: 'Email được gửi riêng theo đúng kết quả kiểm tra và nhận xét của từng học sinh trên hệ thống Trung tâm bồi dưỡng Toán.'
       });
     }
+  },
+
+  data_rights_ack: {
+    subject: '[Trung tâm bồi dưỡng Toán] Đã tiếp nhận yêu cầu dữ liệu cá nhân ({{request_code}})',
+    body: [
+      'Kính gửi {{full_name}},',
+      '',
+      'Ban Quản trị Trung tâm bồi dưỡng Toán xác nhận đã tiếp nhận yêu cầu thực hiện quyền đối với dữ liệu cá nhân của bạn trên hệ thống.',
+      '',
+      'THÔNG TIN PHIẾU YÊU CẦU',
+      '- Mã phiếu: {{request_code}}',
+      '- Loại yêu cầu: {{type_label}}',
+      '- Thời hạn giải quyết theo quy định: Tối đa {{sla_label}} (theo Điều 5 Nghị định 356/2025/NĐ-CP)',
+      '- Thời điểm tiếp nhận: {{submitted_at}}',
+      '',
+      'NỘI DUNG YÊU CẦU',
+      '{{details}}',
+      '',
+      'Bạn có thể theo dõi trạng thái xử lý hoặc hủy phiếu (khi đang chờ duyệt) tại:',
+      SETTINGS_PRIVACY_URL,
+      '',
+      'Trân trọng,',
+      'Ban Quản trị Trung tâm bồi dưỡng Toán'
+    ].join('\n'),
+    renderHtml(fields) {
+      const fullName = resolveField(fields, 'full_name') || 'Quý thành viên';
+      const requestCode = resolveField(fields, 'request_code') || 'DR-MC';
+      const typeLabel = resolveField(fields, 'type_label') || 'Yêu cầu dữ liệu cá nhân';
+      const slaLabel = resolveField(fields, 'sla_label') || '20 ngày';
+      const submittedAt = resolveField(fields, 'submitted_at') || 'Vừa xong';
+      const details = resolveField(fields, 'details');
+      return renderHtmlLayout({
+        preheader: `Đã tiếp nhận phiếu ${requestCode} (${typeLabel}). Thời hạn giải quyết tối đa ${slaLabel}.`,
+        badgeText: 'Quyền dữ liệu cá nhân',
+        badgeBg: '#eaf1fc',
+        badgeColor: '#0b5cc9',
+        title: `Đã tiếp nhận yêu cầu (${requestCode})`,
+        greetingHtml: `Kính gửi <strong>${escapeHtml(fullName)}</strong>,`,
+        leadHtml: 'Ban Quản trị Trung tâm bồi dưỡng Toán xác nhận đã tiếp nhận yêu cầu của bạn theo đúng quy trình phản hồi trong 02 ngày làm việc (Điều 5 Nghị định 356/2025/NĐ-CP).',
+        infoTitle: 'Chi tiết phiếu tiếp nhận',
+        infoRows: [
+          { label: 'Mã phiếu', value: requestCode },
+          { label: 'Loại yêu cầu', value: typeLabel },
+          { label: 'Hạn xử lý theo luật', value: `Tối đa ${slaLabel}` },
+          { label: 'Thời điểm gửi', value: submittedAt }
+        ],
+        calloutHtml: details
+          ? `<div style="padding:12px 14px;border-radius:10px;background:#f8fafc;border:1px solid #e2e8f0;color:#1e293b;font-size:14px;line-height:1.6;"><strong>Nội dung bạn đã gửi:</strong><br>${escapeHtml(details).replace(/\n/g, '<br>')}</div>`
+          : '',
+        ctaLabel: 'Theo dõi trạng thái tại Tài khoản cá nhân',
+        ctaUrl: SETTINGS_PRIVACY_URL,
+        footerNote: 'Email xác nhận tự động từ hệ thống Trung tâm bồi dưỡng Toán.'
+      });
+    }
+  },
+
+  data_rights_admin_alert: {
+    subject: '[Trung tâm bồi dưỡng Toán] Yêu cầu quyền dữ liệu mới: {{short_type}} — {{short_name}}',
+    body: [
+      'Kính gửi Quản trị viên Trung tâm bồi dưỡng Toán,',
+      '',
+      'Hệ thống vừa tiếp nhận một phiếu yêu cầu quyền dữ liệu cá nhân cần đối chiếu và xử lý:',
+      '',
+      'THÔNG TIN PHIẾU YÊU CẦU',
+      '- Mã phiếu: {{request_code}}',
+      '- Người gửi: {{full_name}} ({{user_email}})',
+      '- Vai trò: {{role_label}}',
+      '- Mã học sinh: {{student_code_display}}',
+      '- Loại yêu cầu: {{type_label}}',
+      '- Thời hạn giải quyết tối đa: {{sla_label}}',
+      '',
+      'NỘI DUNG CHI TIẾT',
+      '{{details}}',
+      '',
+      'Vui lòng mở Trang Quản trị (tab Duyệt hồ sơ) để xem xét và phản hồi:',
+      ENROLLMENTS_URL,
+      '',
+      'Trân trọng,',
+      'Hệ thống thông báo tự động — Trung tâm bồi dưỡng Toán'
+    ].join('\n'),
+    renderHtml(fields) {
+      const fullName = resolveField(fields, 'full_name') || 'Thành viên';
+      const userEmail = resolveField(fields, 'user_email') || 'Chưa có email';
+      const roleLabel = resolveField(fields, 'role_label') || 'Thành viên';
+      const studentCode = resolveField(fields, 'student_code_display') || 'Không có';
+      const requestCode = resolveField(fields, 'request_code') || 'DR-MC';
+      const typeLabel = resolveField(fields, 'type_label') || 'Yêu cầu dữ liệu cá nhân';
+      const slaLabel = resolveField(fields, 'sla_label') || '20 ngày';
+      const details = resolveField(fields, 'details');
+      return renderHtmlLayout({
+        preheader: `Phiếu ${requestCode} (${typeLabel}) từ ${fullName}.`,
+        badgeText: 'Yêu cầu dữ liệu cá nhân',
+        badgeBg: '#fef3c7',
+        badgeColor: '#92400e',
+        title: `Phiếu yêu cầu mới (${requestCode})`,
+        greetingHtml: 'Kính gửi <strong>Quản trị viên Trung tâm bồi dưỡng Toán</strong>,',
+        leadHtml: 'Thành viên vừa gửi phiếu yêu cầu thực hiện quyền dữ liệu cá nhân trên hệ thống. Vui lòng đối chiếu trước khi xác nhận thực thi.',
+        infoTitle: 'Tóm tắt phiếu yêu cầu',
+        infoRows: [
+          { label: 'Mã phiếu', value: requestCode },
+          { label: 'Loại yêu cầu', value: typeLabel },
+          { label: 'Người gửi', value: fullName },
+          { label: 'Email tài khoản', value: userEmail },
+          { label: 'Vai trò / Mã HS', value: `${roleLabel} · ${studentCode}` },
+          { label: 'Hạn xử lý theo luật', value: `Tối đa ${slaLabel}` }
+        ],
+        calloutHtml: details
+          ? `<div style="padding:12px 14px;border-radius:10px;background:#fffbeb;border:1px solid #fde68a;color:#78350f;font-size:14px;line-height:1.6;"><strong>Nội dung yêu cầu:</strong><br>${escapeHtml(details).replace(/\n/g, '<br>')}</div>`
+          : '',
+        ctaLabel: 'Mở Trang Quản trị để xử lý',
+        ctaUrl: ENROLLMENTS_URL,
+        footerNote: 'Hệ thống đã tự động gửi email xác nhận tiếp nhận tới người gửi.'
+      });
+    }
+  },
+
+  data_rights_resolved: {
+    subject: '[Trung tâm bồi dưỡng Toán] Kết quả xử lý yêu cầu dữ liệu cá nhân ({{request_code}})',
+    body: [
+      'Kính gửi {{full_name}},',
+      '',
+      'Ban Quản trị Trung tâm bồi dưỡng Toán thông báo kết quả xử lý phiếu yêu cầu quyền dữ liệu cá nhân của bạn:',
+      '',
+      'KẾT QUẢ XỬ LÝ',
+      '- Mã phiếu: {{request_code}}',
+      '- Loại yêu cầu: {{type_label}}',
+      '- Kết quả: {{decision_label}}',
+      '- Thời điểm cập nhật: {{resolved_at}}',
+      '{{admin_note_section}}',
+      '',
+      'Nếu cần hỗ trợ thêm, vui lòng liên hệ Ban Quản trị qua email lienhe@example.com.',
+      '',
+      'Trân trọng,',
+      'Ban Quản trị Trung tâm bồi dưỡng Toán'
+    ].join('\n'),
+    renderHtml(fields) {
+      const fullName = resolveField(fields, 'full_name') || 'Quý thành viên';
+      const requestCode = resolveField(fields, 'request_code') || 'DR-MC';
+      const typeLabel = resolveField(fields, 'type_label') || 'Yêu cầu dữ liệu cá nhân';
+      const isApproved = String(fields?.decision || '') === 'approve';
+      const decisionLabel = resolveField(fields, 'decision_label') || (isApproved ? 'Đã hoàn tất' : 'Từ chối / Cần bổ sung');
+      const resolvedAt = resolveField(fields, 'resolved_at') || 'Vừa xong';
+      const adminNote = String(fields?.admin_note || '').trim();
+      return renderHtmlLayout({
+        preheader: `Phiếu ${requestCode}: ${decisionLabel}.`,
+        badgeText: isApproved ? 'Đã hoàn tất xử lý' : 'Thông báo phản hồi',
+        badgeBg: isApproved ? '#dcfce7' : '#fee2e2',
+        badgeColor: isApproved ? '#166534' : '#991b1b',
+        title: `Kết quả yêu cầu dữ liệu (${requestCode})`,
+        greetingHtml: `Kính gửi <strong>${escapeHtml(fullName)}</strong>,`,
+        leadHtml: isApproved
+          ? 'Ban Quản trị Trung tâm bồi dưỡng Toán đã đối chiếu và hoàn tất xử lý yêu cầu quyền dữ liệu cá nhân của bạn.'
+          : 'Ban Quản trị Trung tâm bồi dưỡng Toán đã xem xét yêu cầu của bạn và cần bổ sung thông tin hoặc có phản hồi như bên dưới.',
+        infoTitle: 'Thông tin kết quả',
+        infoRows: [
+          { label: 'Mã phiếu', value: requestCode },
+          { label: 'Loại yêu cầu', value: typeLabel },
+          { label: 'Trạng thái', value: decisionLabel },
+          { label: 'Thời điểm xử lý', value: resolvedAt }
+        ],
+        calloutHtml: adminNote
+          ? `<div style="padding:12px 14px;border-radius:10px;background:#f8fafc;border:1px solid #cbd5e1;color:#0f172a;font-size:14px;line-height:1.6;"><strong>Phản hồi từ Ban Quản trị:</strong><br>${escapeHtml(adminNote).replace(/\n/g, '<br>')}</div>`
+          : '',
+        ctaLabel: isApproved && fields?.request_type === 'delete_account' ? 'Về trang giới thiệu Trung tâm bồi dưỡng Toán' : 'Xem tại Tài khoản cá nhân',
+        ctaUrl: isApproved && fields?.request_type === 'delete_account' ? SITE_URL : SETTINGS_PRIVACY_URL,
+        footerNote: 'Email thông báo kết quả xử lý theo Luật Bảo vệ dữ liệu cá nhân số 91/2025/QH15.'
+      });
+    }
+  },
+
+  guardian_consent_notice: {
+    subject: '[Trung tâm bồi dưỡng Toán] Thông báo xác nhận hồ sơ học tập của em {{short_student}}',
+    body: [
+      'Kính gửi Quý phụ huynh {{parent_name}},',
+      '',
+      'Hệ thống Trung tâm bồi dưỡng Toán thông báo em {{student_name}} (ngày sinh: {{date_of_birth}}) vừa nộp hồ sơ đăng ký tham gia lớp {{class_name}} tại https://mathcenter.example.com.',
+      '',
+      'THÔNG TIN HỒ SƠ ĐÃ GHI NHẬN',
+      '- Học sinh: {{student_name}}',
+      '- Ngày sinh: {{date_of_birth}}',
+      '- Trường đang theo học: {{school_name}}',
+      '- Lớp đăng ký: {{class_name}}',
+      '- Số điện thoại phụ huynh liên hệ: {{parent_phone}}',
+      '{{minor_notice_text}}',
+      'Quý phụ huynh có thể xem Chính sách bảo vệ dữ liệu cá nhân tại: https://mathcenter.example.com/chinh-sach-bao-mat.html',
+      'Nếu Quý phụ huynh chưa đồng ý, muốn điều chỉnh thông tin hoặc yêu cầu hủy hồ sơ, vui lòng phản hồi trực tiếp qua email lienhe@example.com hoặc liên hệ trực tiếp Ban Quản trị.',
+      '',
+      'Trân trọng,',
+      'Ban Quản trị — Trung tâm bồi dưỡng Toán'
+    ].join('\n'),
+    renderHtml(fields) {
+      const parentName = resolveField(fields, 'parent_name') || 'Quý phụ huynh';
+      const studentName = resolveField(fields, 'student_name') || 'Học sinh';
+      const dateOfBirth = resolveField(fields, 'date_of_birth') || '—';
+      const schoolName = resolveField(fields, 'school_name') || '—';
+      const className = resolveField(fields, 'class_name') || 'Lớp học';
+      const parentPhone = resolveField(fields, 'parent_phone') || '—';
+      const isUnder16Flag = Boolean(fields?.under16);
+      return renderHtmlLayout({
+        preheader: `Thông báo đăng ký hồ sơ học tập của em ${studentName} tại Trung tâm bồi dưỡng Toán.`,
+        badgeText: isUnder16Flag ? 'Xác nhận phụ huynh (HS dưới 16 tuổi)' : 'Thông báo phụ huynh',
+        badgeBg: isUnder16Flag ? '#fef3c7' : '#e0f2fe',
+        badgeColor: isUnder16Flag ? '#92400e' : '#0369a1',
+        title: 'Thông báo hồ sơ đăng ký học tập',
+        greetingHtml: `Kính gửi Quý phụ huynh <strong>${escapeHtml(parentName)}</strong>,`,
+        leadHtml: `Hệ thống Trung tâm bồi dưỡng Toán vừa tiếp nhận hồ sơ đăng ký vào lớp <strong>${escapeHtml(className)}</strong> của em <strong>${escapeHtml(studentName)}</strong>.`,
+        infoTitle: 'Thông tin hồ sơ đăng ký',
+        infoRows: [
+          { label: 'Học sinh', value: studentName },
+          { label: 'Ngày sinh', value: dateOfBirth },
+          { label: 'Trường', value: schoolName },
+          { label: 'Lớp đăng ký', value: className },
+          { label: 'SĐT phụ huynh', value: parentPhone }
+        ],
+        calloutHtml: isUnder16Flag
+          ? `<div style="padding:12px 14px;border-radius:10px;background:#fffbeb;border:1px solid #fde68a;border-left:4px solid #d97706;color:#78350f;font-size:14px;line-height:1.6;"><strong>Lưu ý theo Khoản 2 Điều 24 Luật Bảo vệ dữ liệu cá nhân số 91/2025/QH15:</strong> Vì học sinh dưới 16 tuổi, Giáo viên phụ trách / Ban Quản trị sẽ đối chiếu xác nhận sự đồng ý của Quý phụ huynh trước khi kích hoạt tài khoản vào lớp.</div>`
+          : '',
+        ctaLabel: 'Xem Chính sách bảo vệ dữ liệu cá nhân',
+        ctaUrl: `${SITE_URL}/chinh-sach-bao-mat.html`,
+        footerNote: 'Nếu Quý phụ huynh chưa đồng ý hoặc cần chỉnh sửa/hủy hồ sơ, vui lòng liên hệ lienhe@example.com.'
+      });
+    }
   }
 };
 
@@ -746,6 +970,36 @@ function renderNotification(type, fields = {}) {
     fields = { ...fields, action_url: ENROLLMENTS_URL };
   } else if (type === 'staff_request') {
     fields = { ...fields, action_url: ADMIN_STAFF_URL };
+  } else if (type === 'data_rights_admin_alert') {
+    const shortType = truncateTextSingleLine(fields.type_label || 'Yêu cầu dữ liệu', 48);
+    const shortName = truncateTextSingleLine(fields.full_name || 'Thành viên', 48);
+    fields = {
+      ...fields,
+      short_type: shortType,
+      short_name: shortName,
+      student_code_display: resolveField(fields, 'student_code') || 'Không có',
+      action_url: ENROLLMENTS_URL
+    };
+  } else if (type === 'data_rights_resolved') {
+    const note = String(fields.admin_note || '').trim();
+    fields = {
+      ...fields,
+      admin_note: note,
+      admin_note_section: note ? `\nPHẢN HỒI TỪ BAN QUẢN TRỊ:\n${note}` : ''
+    };
+  } else if (type === 'guardian_consent_notice') {
+    const studentName = resolveField(fields, 'student_name') || 'Học sinh';
+    const shortStudent = truncateTextSingleLine(studentName, 80);
+    const isUnder16Flag = Boolean(fields.under16);
+    fields = {
+      ...fields,
+      student_name: studentName,
+      short_student: shortStudent,
+      parent_name: resolveField(fields, 'parent_name') || 'Quý phụ huynh',
+      minor_notice_text: isUnder16Flag
+        ? '\nLƯU Ý BẢO VỆ TRẺ EM DƯỚI 16 TUỔI (Điều 24 Luật BVDLCN 91/2025/QH15):\nVì học sinh dưới 16 tuổi, Giáo viên phụ trách / Ban Quản trị sẽ đối chiếu xác nhận sự đồng ý của Quý phụ huynh trước khi kích hoạt tài khoản vào lớp.\n'
+        : '\n'
+    };
   } else if (type === 'assignment_posted') {
     const className = resolveField(fields, 'class_name') || 'Lớp học';
     const rawTitle = String(fields.assignment_title || '').replace(/\s+/g, ' ').trim() || 'Bài tập về nhà';

@@ -126,6 +126,14 @@ import { createTelemetryReporter } from '../features/operations/ops-telemetry-cl
 import { renderForumWorkspace } from '../features/forum/forum-workspace.mjs';
 import { getForumCategoryMeta, formatRelativeForumTimeVi } from '../../shared/forum-metadata.mjs';
 import {
+  DATA_RIGHTS_TYPE_LIST,
+  DATA_RIGHTS_STATUS_LABELS,
+  getDataRightsTypeSpec,
+  buildExportFilename,
+  validateDataRightsInput
+} from '../../shared/data-rights.mjs';
+import { isUnder16, validateOptionalEmail } from '../../shared/consent-validation.mjs';
+import {
   ASSISTANT_PERMISSION_CHOICES,
   normalizeMemberships,
   groupStudentsForAdmin,
@@ -321,9 +329,10 @@ if (typeof window !== 'undefined' && window.history) {
     } catch {}
   } else if (/\.html$/i.test(rawInit)) {
     const cleanInitialPath = rawInit.replace(/\/index\.html$/i, '/') || '/';
-    const strippedPath = withBasePath(cleanInitialPath === '/' ? '/' : cleanInitialPath.replace(/\.html$/i, ''));
+    const strippedPath = cleanInitialPath === '/' ? '/' : cleanInitialPath.replace(/\.html$/i, '');
+    const fullStripped = withBasePath(strippedPath);
     try {
-      window.history.replaceState({path: strippedPath}, '', strippedPath + window.location.search + window.location.hash);
+      window.history.replaceState({path: fullStripped}, '', fullStripped + window.location.search + window.location.hash);
     } catch {}
   }
 }
@@ -569,7 +578,7 @@ mobileMenu.addEventListener('change', () => closeWorkspaceMenu());
 closeWorkspaceMenu();
 $('editor').addEventListener('close', () => {
   $('editor-content').querySelectorAll('.drive-video-lecture-panel').forEach(panelNode => {
-    panelNode._ltchDisposeVideo?.();
+    panelNode._mcDisposeVideo?.();
   });
   $('editor-content').querySelectorAll('iframe').forEach(frame => {
     frame.src = 'about:blank';
@@ -669,18 +678,26 @@ function syncEmailSubmitDisabled() {
   const googleBtn = $('google');
   const locked = authBusy || !authHandlersBound;
   const consentInput = $('email-form')?.elements?.consent;
-  const missingConsent = Boolean(register && consentInput && !consentInput.checked);
+  const termsInput = $('email-form')?.elements?.consentTerms;
+  const missingConsent = Boolean(
+    register &&
+    ((consentInput && !consentInput.checked) || (termsInput && !termsInput.checked))
+  );
   if (submitBtn) submitBtn.disabled = locked || missingConsent;
   if (googleBtn) googleBtn.disabled = locked || missingConsent;
   const googleConsentSubmit = $('google-consent-submit');
   const googleConsentInput = $('google-consent-form')?.elements?.consent;
+  const googleTermsInput = $('google-consent-form')?.elements?.consentTerms;
   if (googleConsentSubmit) {
-    googleConsentSubmit.disabled = locked || !Boolean(googleConsentInput?.checked);
+    const googleTermsOk = !googleTermsInput || Boolean(googleTermsInput.checked);
+    googleConsentSubmit.disabled = locked || !Boolean(googleConsentInput?.checked) || !googleTermsOk;
   }
 }
 
 $('email-form')?.elements?.consent?.addEventListener('change', () => syncEmailSubmitDisabled());
+$('email-form')?.elements?.consentTerms?.addEventListener('change', () => syncEmailSubmitDisabled());
 $('google-consent-form')?.elements?.consent?.addEventListener('change', () => syncEmailSubmitDisabled());
+$('google-consent-form')?.elements?.consentTerms?.addEventListener('change', () => syncEmailSubmitDisabled());
 
 function updateAuthControls() {
   const locked = authBusy || !authHandlersBound;
@@ -795,7 +812,7 @@ function startOtpCountdown(seconds = 60) {
   tick();
 }
 
-async function api(path, {method = 'GET', body, raw = false, identity = false, blob = false, timeoutMs, retry, idempotent = false} = {}) {
+async function api(path, {method = 'GET', body, raw = false, identity = false, blob = false, timeoutMs, retry, idempotent = false, signal = null} = {}) {
   if (isDevToolsBlocked()) throw createDevToolsBlockedError();
   const headers = {};
   if (!auth.currentUser) throw Error('Authentication required');
@@ -819,9 +836,9 @@ async function api(path, {method = 'GET', body, raw = false, identity = false, b
   const apiStart = typeof performance !== 'undefined' ? performance.now() : Date.now();
   let res;
   try {
-    res = await requestApi(path, {method, headers, body: payload, blob, timeoutMs, retry, idempotent});
+    res = await requestApi(path, {method, headers, body: payload, blob, timeoutMs, retry, idempotent, signal});
   } catch (err) {
-    if (path !== '/api/telemetry/heartbeat' && err?.code !== DEVTOOLS_BLOCKED_ERROR_CODE) {
+    if (path !== '/api/telemetry/heartbeat' && err?.code !== DEVTOOLS_BLOCKED_ERROR_CODE && err?.name !== 'AbortError') {
       const elapsed = (typeof performance !== 'undefined' ? performance.now() : Date.now()) - apiStart;
       telemetry.recordApiSample(elapsed, false);
     }
@@ -837,7 +854,7 @@ async function api(path, {method = 'GET', body, raw = false, identity = false, b
         const refreshed = await auth.currentUser.getIdToken(true);
         if (refreshed) {
           headers['x-firebase-token'] = refreshed;
-          res = await requestApi(path, {method, headers, body: payload, blob, timeoutMs, retry: false, idempotent});
+          res = await requestApi(path, {method, headers, body: payload, blob, timeoutMs, retry: false, idempotent, signal});
         }
       } catch { /* Fall through to logout if forced token refresh fails. */ }
     }
@@ -854,7 +871,7 @@ async function api(path, {method = 'GET', body, raw = false, identity = false, b
   return res.data;
 }
 
-async function beginOtp({provider = 'password', consentPrivacy = false, policyVersion = '1.1'} = {}) {
+async function beginOtp({provider = 'password', consentPrivacy = false, policyVersion = '1.2'} = {}) {
   if (!auth.currentUser) throw Error('Chưa nhận diện được tài khoản. Vui lòng thử lại.');
   if (provider === 'google') {
     status('Đang xác thực tài khoản Google…', false, 'loading');
@@ -919,6 +936,7 @@ function showGoogleConsent(email = '') {
   if (consentForm) {
     consentForm.reset();
     if (consentForm.elements?.consent) consentForm.elements.consent.checked = false;
+    if (consentForm.elements?.consentTerms) consentForm.elements.consentTerms.checked = false;
   }
   syncEmailSubmitDisabled();
   consentForm?.elements?.consent?.focus();
@@ -968,9 +986,15 @@ async function redirectGoogle(provider, preConsented = false) {
 }
 
 $('google').onclick = () => runAuth(async () => {
-  const preConsented = Boolean(register && $('email-form')?.elements?.consent?.checked);
-  if (register && !preConsented) {
-    throw Error('Vui lòng đọc và đồng ý với Chính sách bảo vệ dữ liệu cá nhân trước khi đăng ký.');
+  const privacyOk = Boolean($('email-form')?.elements?.consent?.checked);
+  const termsEl = $('email-form')?.elements?.consentTerms;
+  const termsOk = !termsEl || Boolean(termsEl.checked);
+  const preConsented = Boolean(register && privacyOk && termsOk);
+  if (register && !privacyOk) {
+    throw Error('Vui lòng đồng ý với Chính sách bảo vệ dữ liệu cá nhân trước khi đăng ký.');
+  }
+  if (register && !termsOk) {
+    throw Error('Vui lòng đồng ý với Điều khoản sử dụng trước khi đăng ký.');
   }
   const provider = new GoogleAuthProvider();
   provider.setCustomParameters({ prompt: 'select_account' });
@@ -990,7 +1014,7 @@ $('google').onclick = () => runAuth(async () => {
     throw err;
   }
   if (googleRedirecting) return;
-  await beginOtp({provider: 'google', consentPrivacy: preConsented, policyVersion: '1.1'});
+  await beginOtp({provider: 'google', consentPrivacy: preConsented, policyVersion: '1.2'});
 });
 
 $('toggle-register').onclick = () => {
@@ -1007,9 +1031,14 @@ $('toggle-register').onclick = () => {
   $('confirm-label').hidden = !register;
   $('email-form').elements.confirm.required = register;
   if ($('register-consent-label')) $('register-consent-label').hidden = !register;
+  if ($('register-terms-label')) $('register-terms-label').hidden = !register;
   if ($('email-form').elements.consent) {
     $('email-form').elements.consent.required = false;
     $('email-form').elements.consent.checked = false;
+  }
+  if ($('email-form').elements.consentTerms) {
+    $('email-form').elements.consentTerms.required = false;
+    $('email-form').elements.consentTerms.checked = false;
   }
   $('email-form').elements.password.autocomplete = register ? 'new-password' : 'current-password';
   const authHeading = document.querySelector('#login .auth-header h1');
@@ -1047,14 +1076,15 @@ $('email-form').onsubmit = e => {
     const consented = Boolean(register && f.elements.consent?.checked);
     if (register) {
       if (f.elements.password.value !== f.elements.confirm.value) throw Error('Hai mật khẩu không trùng khớp.');
-      if (f.elements.consent && !f.elements.consent.checked) throw Error('Vui lòng đọc và đồng ý với Chính sách bảo vệ dữ liệu cá nhân trước khi đăng ký.');
+      if (f.elements.consent && !f.elements.consent.checked) throw Error('Vui lòng đồng ý với Chính sách bảo vệ dữ liệu cá nhân trước khi đăng ký.');
+      if (f.elements.consentTerms && !f.elements.consentTerms.checked) throw Error('Vui lòng đồng ý với Điều khoản sử dụng trước khi đăng ký.');
       await createUserWithEmailAndPassword(auth, f.elements.email.value, f.elements.password.value);
     } else {
       await signInWithEmailAndPassword(auth, f.elements.email.value, f.elements.password.value);
     }
     f.reset();
     syncEmailSubmitDisabled();
-    await beginOtp({provider: 'password', consentPrivacy: consented, policyVersion: '1.1'});
+    await beginOtp({provider: 'password', consentPrivacy: consented, policyVersion: '1.2'});
   }, e.target);
 };
 
@@ -1089,10 +1119,14 @@ $('google-consent-form')?.addEventListener('submit', e => {
   e.preventDefault();
   runAuth(async () => {
     const consentInput = e.target.elements?.consent;
+    const termsInput = e.target.elements?.consentTerms;
     if (!consentInput?.checked) {
-      throw Error('Vui lòng đọc và đồng ý với Chính sách bảo vệ dữ liệu cá nhân trước khi tiếp tục.');
+      throw Error('Vui lòng đồng ý với Chính sách bảo vệ dữ liệu cá nhân trước khi tiếp tục.');
     }
-    await beginOtp({provider: 'google', consentPrivacy: true, policyVersion: '1.1'});
+    if (termsInput && !termsInput.checked) {
+      throw Error('Vui lòng đồng ý với Điều khoản sử dụng trước khi tiếp tục.');
+    }
+    await beginOtp({provider: 'google', consentPrivacy: true, policyVersion: '1.2'});
   }, e.target);
 });
 if ($('cancel-consent')) $('cancel-consent').onclick = () => runAuth(() => logout());
@@ -1226,9 +1260,9 @@ function content(...nodes) {
   activeOperationsDispose = null;
   closeActiveCustomSelect({restoreFocus: false});
   closeActiveActionMenu({restoreFocus: false});
-  $('class-body')?._ltchForumDispose?.();
+  $('class-body')?._mcForumDispose?.();
   $('content').querySelectorAll('.drive-video-lecture-panel').forEach(panelNode => {
-    panelNode._ltchDisposeVideo?.();
+    panelNode._mcDisposeVideo?.();
   });
   $('content').replaceChildren(...nodes.flat().filter(node => node !== null && node !== undefined));
   syncTheaterBodyLock();
@@ -1307,7 +1341,7 @@ function form(fields, submitText, onSave) {
 function modal(title, body) {
   closeActiveCustomSelect({restoreFocus: false});
   for (const vp of $('editor-content')?.querySelectorAll?.('.drive-video-lecture-panel') || []) {
-    if (typeof vp._ltchDisposeVideo === 'function') vp._ltchDisposeVideo();
+    if (typeof vp._mcDisposeVideo === 'function') vp._mcDisposeVideo();
   }
   $('editor-content').replaceChildren(el('h2', {id: 'editor-title', text: title}), body);
   if (!$('editor').open) $('editor').showModal();
@@ -1801,24 +1835,58 @@ function showRoleChoice() {
 
 function showStaffConfirmation(role) {
   const panel = $('onboarding-panel');
-  const staffSummary = el('p', {class: 'muted'},
-    'Hệ thống sẽ gửi tên và email tài khoản của bạn tới quản trị viên để xét duyệt và phân công lớp theo ',
-    el('a', {href: withBasePath('/chinh-sach-bao-mat.html'), target: '_blank', rel: 'noopener', text: 'Chính sách bảo vệ dữ liệu cá nhân'}),
-    ' và ',
-    el('a', {href: withBasePath('/dieu-khoan-su-dung.html'), target: '_blank', rel: 'noopener', text: 'Điều khoản sử dụng'}),
-    ' bạn đã đồng ý khi đăng ký.'
+  const staffSummary = el('p', {
+    class: 'muted',
+    text: 'Hệ thống sẽ gửi tên và email tài khoản của bạn tới quản trị viên để xét duyệt và phân công lớp.'
+  });
+  const staffPrivacyInput = el('input', {type: 'checkbox', name: 'staffConsentPrivacy'});
+  const staffTermsInput = el('input', {type: 'checkbox', name: 'staffConsentTerms'});
+  const staffConsentBox = el(
+    'div',
+    {class: 'staff-consent-stack'},
+    el(
+      'label',
+      {class: 'consent-check'},
+      staffPrivacyInput,
+      el(
+        'span',
+        {},
+        'Tôi đồng ý để Trung tâm bồi dưỡng Toán xử lý họ tên, email, phân công giảng dạy và nhật ký thao tác vận hành lớp học theo ',
+        el('a', {href: withBasePath('/chinh-sach-bao-mat.html'), target: '_blank', rel: 'noopener', text: 'Chính sách bảo vệ dữ liệu cá nhân'}),
+        '.'
+      )
+    ),
+    el(
+      'label',
+      {class: 'consent-check'},
+      staffTermsInput,
+      el(
+        'span',
+        {},
+        'Tôi đã đọc và cam kết tuân thủ ',
+        el('a', {href: withBasePath('/dieu-khoan-su-dung.html'), target: '_blank', rel: 'noopener', text: 'Điều khoản sử dụng'}),
+        ' dành cho Giáo viên / Trợ giảng.'
+      )
+    )
   );
   let submittingStaff = false;
   const submitStaffBtn = btn('Gửi yêu cầu', async () => {
+    if (!staffPrivacyInput.checked || !staffTermsInput.checked) return;
     submittingStaff = true;
     submitStaffBtn.disabled = true;
     try {
       return await requestStaffRole(role);
     } finally {
       submittingStaff = false;
-      submitStaffBtn.disabled = false;
+      syncStaffSubmit();
     }
   }, true);
+  const syncStaffSubmit = () => {
+    if (!submittingStaff) submitStaffBtn.disabled = !(staffPrivacyInput.checked && staffTermsInput.checked);
+  };
+  staffPrivacyInput.addEventListener('change', syncStaffSubmit);
+  staffTermsInput.addEventListener('change', syncStaffSubmit);
+  syncStaffSubmit();
   const backBtn = el('button', {type: 'button', class: 'auth-back-nav-btn', onclick: showRoleChoice}, '← Chọn lại vai trò');
   panel.replaceChildren(
     backBtn,
@@ -1826,12 +1894,13 @@ function showStaffConfirmation(role) {
       el('h1', {text: `Tham gia với vai trò ${labels[role].toLowerCase()}`}),
       staffSummary
     ),
+    staffConsentBox,
     el('div', {class: 'actions pending-actions'}, submitStaffBtn)
   );
 }
 
 async function requestStaffRole(role) {
-  const result = await api('/api/enrollment/staff-request', {method: 'POST', body: {role, consentPrivacy: true, policyVersion: '1.1'}, timeoutMs: 35000});
+  const result = await api('/api/enrollment/staff-request', {method: 'POST', body: {role, consentPrivacy: true, consentTerms: true, policyVersion: '1.2'}, timeoutMs: 35000});
   showStaffPending(role, result.notificationStatus);
 }
 
@@ -2059,6 +2128,11 @@ async function showOnboardingForm(existingData = null, isRevision = false, selec
     maxLength: 30,
     placeholder: '09xx xxx xxx'
   });
+  const parentEmailField = field('parentEmail', 'Email phụ huynh (tùy chọn)', 'email', existingData?.parentEmail || '', {
+    required: false,
+    maxLength: 254,
+    placeholder: 'phuhuynh@example.com'
+  });
   const relationField = field('parentRelation', 'Mối quan hệ', 'select', existingData?.parentRelation || 'mother', {
     items: [
       {value: 'mother', label: 'Mẹ'},
@@ -2069,18 +2143,39 @@ async function showOnboardingForm(existingData = null, isRevision = false, selec
 
   formElem.append(
     el('div', {class: 'form-grid-2'}, parentNameField.label, relationField.label),
-    parentPhoneField.label
+    el('div', {class: 'form-grid-2'}, parentPhoneField.label, parentEmailField.label)
+  );
+
+  const guardianConsentInput = el('input', {type: 'checkbox', name: 'guardianConsent'});
+  const guardianDescEl = el('p', {class: 'under16-consent-desc'});
+  const guardianLabelTextEl = el('span', {});
+  const under16GuardianBox = el(
+    'div',
+    {id: 'under16-guardian-box', class: 'under16-consent-box', hidden: true},
+    el('p', {class: 'under16-consent-title', text: 'Xác nhận bảo vệ dữ liệu học sinh dưới 16 tuổi (Điều 24 Luật 91/2025/QH15)'}),
+    guardianDescEl,
+    el('label', {class: 'consent-check'}, guardianConsentInput, guardianLabelTextEl)
   );
 
   const consentPrivacyInput = el('input', {type: 'checkbox', name: 'consentPrivacy'});
   const consentPrivacyLabel = el('label', {class: 'consent-check'},
     consentPrivacyInput,
     el('span', {},
-      'Tôi đồng ý để Trung tâm bồi dưỡng Toán xử lý hồ sơ xếp lớp, quản lý học tập theo ',
+      'Tôi đồng ý để Trung tâm bồi dưỡng Toán thu thập, xử lý thông tin hồ sơ, ',
+      el('strong', {text: 'ảnh chân dung nhận diện (nếu tải lên)'}),
+      ', thông tin liên hệ gia đình, điểm danh, kết quả học tập và nhật ký giám sát phòng thi trực tuyến theo ',
       el('a', {href: withBasePath('/chinh-sach-bao-mat.html'), target: '_blank', rel: 'noopener', text: 'Chính sách bảo vệ dữ liệu cá nhân'}),
-      ' và ',
+      ' (ảnh nhận diện và dữ liệu học sinh dưới 16 tuổi được bảo vệ tăng cường, chỉ phục vụ quản lý lớp học nội bộ).'
+    )
+  );
+
+  const consentTermsInput = el('input', {type: 'checkbox', name: 'consentTerms'});
+  const consentTermsLabel = el('label', {class: 'consent-check'},
+    consentTermsInput,
+    el('span', {},
+      'Tôi đã đọc và cam kết tuân thủ ',
       el('a', {href: withBasePath('/dieu-khoan-su-dung.html'), target: '_blank', rel: 'noopener', text: 'Điều khoản sử dụng'}),
-      ' (học sinh dưới 16 tuổi đã có đồng ý của phụ huynh).'
+      ' của Trung tâm bồi dưỡng Toán.'
     )
   );
 
@@ -2093,24 +2188,64 @@ async function showOnboardingForm(existingData = null, isRevision = false, selec
   });
 
   let onboardingSubmitting = false;
-  const syncOnboardingSubmit = () => {
-    if (!onboardingSubmitting) submitBtn.disabled = !consentPrivacyInput.checked;
+  const syncUnder16State = () => {
+    const under16Now = isUnder16(dobField.input.value);
+    const isParentApplicant = applicantField.input.value === 'parent';
+    under16GuardianBox.hidden = !under16Now;
+    if (!under16Now) {
+      guardianConsentInput.checked = false;
+    } else {
+      guardianDescEl.textContent = isParentApplicant
+        ? 'Bạn đang đăng ký hồ sơ cho học sinh dưới 16 tuổi với tư cách cha, mẹ hoặc người giám hộ hợp pháp.'
+        : 'Học sinh dưới 16 tuổi bắt buộc có sự đồng ý của cha, mẹ hoặc người giám hộ hợp pháp. Giáo viên phụ trách / Ban Quản trị sẽ đối chiếu xác nhận với phụ huynh qua SĐT (hoặc email phụ huynh ở trên) trước khi duyệt vào lớp.';
+      guardianLabelTextEl.textContent = isParentApplicant
+        ? 'Tôi xác nhận là cha/mẹ/người giám hộ hợp pháp của học sinh dưới 16 tuổi nêu trên và đồng ý cho Trung tâm bồi dưỡng Toán xử lý dữ liệu học tập của con.'
+        : 'Em và cha/mẹ/người giám hộ hợp pháp đã cùng đọc Chính sách bảo vệ dữ liệu cá nhân và đồng ý đăng ký tham gia lớp học.';
+    }
+    if (!onboardingSubmitting) {
+      submitBtn.disabled = !(
+        consentPrivacyInput.checked &&
+        consentTermsInput.checked &&
+        (!under16Now || guardianConsentInput.checked)
+      );
+    }
   };
-  consentPrivacyInput.addEventListener('change', syncOnboardingSubmit);
+  consentPrivacyInput.addEventListener('change', syncUnder16State);
+  consentTermsInput.addEventListener('change', syncUnder16State);
+  guardianConsentInput.addEventListener('change', syncUnder16State);
+  dobField.input.addEventListener('input', syncUnder16State);
+  dobField.input.addEventListener('change', syncUnder16State);
+  applicantField.input.addEventListener('change', syncUnder16State);
+  syncUnder16State();
 
   formElem.prepend(errorP);
-  formElem.append(consentPrivacyLabel, submitBtn);
+  formElem.append(under16GuardianBox, consentPrivacyLabel, consentTermsLabel, submitBtn);
 
   formElem.onsubmit = async e => {
     e.preventDefault();
     errorP.textContent = '';
     errorP.hidden = true;
 
+    const under16Now = isUnder16(dobField.input.value);
     if (!consentPrivacyInput.checked) {
-      errorP.textContent = 'Vui lòng đọc và đồng ý với Chính sách bảo vệ dữ liệu cá nhân trước khi gửi hồ sơ.';
+      errorP.textContent = 'Vui lòng đồng ý với Chính sách bảo vệ dữ liệu cá nhân trước khi gửi hồ sơ.';
       errorP.hidden = false;
-      syncOnboardingSubmit();
+      syncUnder16State();
       consentPrivacyInput.focus();
+      return;
+    }
+    if (!consentTermsInput.checked) {
+      errorP.textContent = 'Vui lòng đồng ý với Điều khoản sử dụng trước khi gửi hồ sơ.';
+      errorP.hidden = false;
+      syncUnder16State();
+      consentTermsInput.focus();
+      return;
+    }
+    if (under16Now && !guardianConsentInput.checked) {
+      errorP.textContent = 'Học sinh dưới 16 tuổi bắt buộc phải có xác nhận đồng ý của cha, mẹ hoặc người giám hộ hợp pháp.';
+      errorP.hidden = false;
+      syncUnder16State();
+      guardianConsentInput.focus();
       return;
     }
 
@@ -2119,8 +2254,17 @@ async function showOnboardingForm(existingData = null, isRevision = false, selec
     if (!/^[0-9+() -]{8,30}$/.test(pPhone)) {
       errorP.textContent = 'Số điện thoại phụ huynh chưa hợp lệ. Vui lòng nhập số điện thoại chính xác.';
       errorP.hidden = false;
-      syncOnboardingSubmit();
+      syncUnder16State();
       parentPhoneField.input.focus();
+      return;
+    }
+
+    const pEmailCheck = validateOptionalEmail(parentEmailField.input.value);
+    if (!pEmailCheck.valid) {
+      errorP.textContent = pEmailCheck.error;
+      errorP.hidden = false;
+      syncUnder16State();
+      parentEmailField.input.focus();
       return;
     }
 
@@ -2138,13 +2282,16 @@ async function showOnboardingForm(existingData = null, isRevision = false, selec
         studentPhone: studentPhoneField.input.value.trim(),
         parentName: parentNameField.input.value.trim(),
         parentPhone: pPhone,
+        parentEmail: pEmailCheck.email,
         parentRelation: relationField.input.value,
         photoUrl: photoDataUrl
       };
 
       const data = new FormData(); for (const [key,value] of Object.entries(payload)) if (key !== 'photoUrl') data.append(key,value); if (croppedPhoto) data.append('photo',croppedPhoto);
       data.append('consentPrivacy', 'true');
-      data.append('policyVersion', '1.1');
+      data.append('consentTerms', 'true');
+      data.append('guardianConsent', under16Now ? 'true' : 'false');
+      data.append('policyVersion', '1.2');
       const result = await api('/api/enrollment/submit', {method: 'POST', body: data});
       myEnrollment = {hasRequest: true, status: 'pending', request: {...payload, className: availableClasses.find(c => c.id === payload.classId)?.name || payload.classId, createdAt: Date.now()}};
       showPendingScreen(myEnrollment.request);
@@ -2154,7 +2301,7 @@ async function showOnboardingForm(existingData = null, isRevision = false, selec
       errorP.focus();
     } finally {
       onboardingSubmitting = false;
-      syncOnboardingSubmit();
+      syncUnder16State();
     }
   };
 
@@ -2221,7 +2368,7 @@ function showPendingScreen(req) {
 }
 
 function formatPracticeExamTitle(rawTitle = '') {
-  return String(rawTitle || '').replace(/^\s*\[MC\]\s*/i, '').trim();
+  return String(rawTitle || '').trim();
 }
 
 function makeInteractiveRow(node, onActivate, ariaLabel = '', { interactiveRole = true } = {}) {
@@ -2754,9 +2901,9 @@ async function classesView() {
     classList('h2', items)
   );
 
-  if (staff && !window._ltchYearsCache) {
+  if (staff && !window._mcYearsCache) {
     api('/api/classes/cohorts').then(cohortData => {
-      window._ltchYearsCache = cohortData.years || [];
+      window._mcYearsCache = cohortData.years || [];
       archivedClasses = (cohortData.archivedClasses || []).map(c => ({...c, archived: true}));
     }).catch(() => {});
   }
@@ -2767,13 +2914,20 @@ async function archiveView() {
   try {
     const cohortData = await api('/api/classes/cohorts');
     if (version !== viewVersion) return;
-    window._ltchYearsCache = cohortData.years || [];
+    window._mcYearsCache = cohortData.years || [];
     archivedClasses = (cohortData.archivedClasses || []).map(c => ({...c, archived: true}));
+    const backFullText = viewRole === 'admin' ? 'Về Quản trị hệ thống' : 'Về danh sách Lớp đang học';
+    const backShortText = viewRole === 'admin' ? 'Về Quản trị' : 'Về Lớp học';
+    const backBtn = btn(backFullText, () => navigateTo(viewRole === 'admin' ? 'admin' : 'classes'), false, viewRole === 'admin' ? 'admin' : 'class');
+    backBtn.classList.add('archive-back-btn');
+    backBtn.setAttribute('aria-label', backFullText);
+    backBtn.querySelector('span:last-of-type')?.classList.add('mc-label-full');
+    backBtn.append(el('span', {class: 'mc-label-short', 'aria-hidden': 'true', text: backShortText}));
     content(
       heading(
         'Kho lưu trữ các niên khóa trước',
         'Lưu trữ các lớp đã hoàn thành chương trình từ những niên khóa trước.',
-        btn(viewRole === 'admin' ? 'Về Quản trị hệ thống' : 'Về danh sách Lớp đang học', () => navigateTo(viewRole === 'admin' ? 'admin' : 'classes'), false, viewRole === 'admin' ? 'admin' : 'class')
+        backBtn
       ),
       classList('h2', archivedClasses, {archivedMode: true})
     );
@@ -3174,7 +3328,7 @@ async function home(initialOverview = null) {
     });
 
     if (loading || !dashboard) {
-      actionQueueSection.replaceChildren(head, el('p', { class: 'meta overview-loading-note', role: 'status', text: 'Đang kiểm tra hồ sơ chờ duyệt và bài nộp chưa chấm…' }));
+      actionQueueSection.replaceChildren(head, el('p', { class: 'meta overview-loading-note', role: 'status', text: 'Đang kiểm tra hồ sơ chờ duyệt và bài tập chờ nhận xét…' }));
       return;
     }
 
@@ -3185,7 +3339,7 @@ async function home(initialOverview = null) {
           'div',
           { class: 'overview-clear-state' },
           icon('check'),
-          el('span', { text: 'Không còn hồ sơ chờ duyệt hay bài nộp chờ chấm. Mọi đầu việc đều đã xử lý xong.' })
+          el('span', { text: 'Không còn hồ sơ chờ duyệt hay bài tập chờ nhận xét. Mọi đầu việc đều đã xử lý xong.' })
         )
       );
       return;
@@ -3492,7 +3646,7 @@ async function home(initialOverview = null) {
     }
 
     if (!itemsList.length) {
-      activitySection.replaceChildren(head, empty('Chưa ghi nhận bài nộp, thảo luận hoặc học liệu mới gần đây.'));
+      activitySection.replaceChildren(head, empty('Chưa ghi nhận nhận xét bài tập, thảo luận hoặc học liệu mới gần đây.'));
       return;
     }
 
@@ -3657,7 +3811,7 @@ async function home(initialOverview = null) {
     }
 
     if (!totalCount) {
-      resultsSection.replaceChildren(head, empty('Chưa có bài nộp được nhận xét hoặc lượt luyện đề nào.'));
+      resultsSection.replaceChildren(head, empty('Chưa có bài tập được nhận xét hoặc lượt luyện đề nào.'));
       return;
     }
 
@@ -6735,7 +6889,7 @@ async function renderSplitMaterialsAndLessons({filesSection, classId, canWrite, 
         activeViewerCleanup = null;
       }
       viewerStageHost.querySelectorAll('.drive-video-lecture-panel').forEach(panelNode => {
-        panelNode._ltchDisposeVideo?.();
+        panelNode._mcDisposeVideo?.();
       });
       viewerStageHost.replaceChildren();
       viewerStageHost.hidden = true;
@@ -8262,13 +8416,17 @@ async function renderSessionBasedAssignments({root, classId, canWrite, staffView
             el(
               'div',
               {class: 'session-empty-mode-card'},
-              el('strong', {text: `Buổi ${num} chưa có bài tập để nhận xét`}),
-              el('p', {
-                class: 'meta',
-                text: canWrite
-                  ? 'Hãy tạo bài tập cho buổi học này trước khi kiểm tra và gửi nhận xét cho học sinh.'
-                  : 'Giáo viên chưa đăng tải bài tập và nhận xét cho buổi học này.'
-              }),
+              el(
+                'div',
+                {class: 'session-empty-mode-copy'},
+                el('strong', {text: `Buổi ${num} chưa có bài tập để nhận xét`}),
+                el('p', {
+                  class: 'meta',
+                  text: canWrite
+                    ? 'Hãy tạo bài tập cho buổi học này trước khi kiểm tra và gửi nhận xét cho học sinh.'
+                    : 'Giáo viên chưa đăng tải bài tập và nhận xét cho buổi học này.'
+                })
+              ),
               canWrite
                 ? el('div', {class: 'actions'}, btn('Tạo bài tập mới', openHomeworkUploader, true, 'plus'))
                 : null
@@ -8335,13 +8493,17 @@ async function renderSessionBasedAssignments({root, classId, canWrite, staffView
           el(
             'div',
             {class: 'session-empty-mode-card'},
-            el('strong', {text: `Buổi ${num} chưa có bài tập về nhà`}),
-            el('p', {
-              class: 'meta',
-              text: canWrite
-                ? 'Tải phiếu bài tập, ghi yêu cầu và gửi thông báo email cho buổi này.'
-                : 'Giáo viên chưa đăng tải bài tập về nhà cho buổi học này.'
-            }),
+            el(
+              'div',
+              {class: 'session-empty-mode-copy'},
+              el('strong', {text: `Buổi ${num} chưa có bài tập về nhà`}),
+              el('p', {
+                class: 'meta',
+                text: canWrite
+                  ? 'Tải phiếu bài tập, ghi yêu cầu và gửi thông báo email cho buổi này.'
+                  : 'Giáo viên chưa đăng tải bài tập về nhà cho buổi học này.'
+              })
+            ),
             canWrite
               ? el(
                   'div',
@@ -10023,7 +10185,7 @@ async function renderExamSolutionPage({
       activeViewerCleanup = null;
     }
     viewerStageHost.querySelectorAll('.drive-video-lecture-panel').forEach(panelNode => {
-      panelNode._ltchDisposeVideo?.();
+      panelNode._mcDisposeVideo?.();
     });
     viewerStageHost.replaceChildren();
     viewerStageHost.hidden = true;
@@ -10133,15 +10295,6 @@ async function renderExamSolutionPage({
     splitModeBtn
   );
 
-  const doExamBtn = btn(
-    'Làm đề',
-    () => {
-      clearViewer();
-      onStartExam(exam);
-    },
-    false
-  );
-
   const staffUploadBar = canManageFiles
     ? el(
         'div',
@@ -10171,7 +10324,7 @@ async function renderExamSolutionPage({
       'div',
       {class: 'session-unboxed-main-row'},
       titleGroup,
-      el('div', {class: 'session-compact-controls'}, modeChoices, doExamBtn, staffUploadBar)
+      el('div', {class: 'session-compact-controls'}, modeChoices, staffUploadBar)
     )
   );
 
@@ -10438,26 +10591,30 @@ async function adminPage({focusSection = activeAdminSubPage} = {}) {
   if (!['admin', 'teacher'].includes(viewRole)) return;
   const adminView = viewRole === 'admin';
   const version = loadingPage(adminView ? 'Quản trị hệ thống' : 'Duyệt hồ sơ vào lớp');
-  const [accounts, years, memberships, links, enrollmentsRes, loadedArchived] = await Promise.all([
+  const [accounts, years, memberships, links, enrollmentsRes, loadedArchived, dataRightsRes] = await Promise.all([
     adminView ? api('/api/admin/accounts') : {items: []},
     adminView ? api('/api/admin/years') : {items: []},
     adminView ? api('/api/admin/memberships') : {items: []},
     adminView ? api('/api/admin/parent-links') : {items: []},
     api('/api/admin/enrollments'),
-    adminView ? ensureArchivedClassesLoaded() : []
+    adminView ? ensureArchivedClassesLoaded() : [],
+    adminView ? api('/api/admin/data-requests').catch(() => ({items: []})) : {items: []}
   ]);
   if (version !== viewVersion) return;
 
   const users = accounts.items;
   const enrollments = enrollmentsRes.items || [];
-  if (years.items?.length) window._ltchYearsCache = years.items;
+  const adminDataRightsItems = Array.isArray(dataRightsRes?.items) ? dataRightsRes.items : [];
+  const pendingDataRights = adminDataRightsItems.filter(r => r.status === 'pending');
+  const processedDataRights = adminDataRightsItems.filter(r => r.status !== 'pending');
+  if (years.items?.length) window._mcYearsCache = years.items;
   if (adminView && (focusSection === 'staff' || focusSection === 'enrollments')) {
     activeAdminTab = 'approvals';
   }
 
   const headerActions = adminView
     ? [
-        btn('Thêm lớp học', () => openCreateCohortClassModal(years.items?.length ? years.items : (window._ltchYearsCache || [])), true, 'plus'),
+        btn('Thêm lớp học', () => openCreateCohortClassModal(years.items?.length ? years.items : (window._mcYearsCache || [])), true, 'plus'),
         createActionMenu({
           label: 'Công cụ quản trị',
           variant: 'outline',
@@ -10572,6 +10729,8 @@ async function adminPage({focusSection = activeAdminSubPage} = {}) {
       const relation = {mother: 'Mẹ', father: 'Bố', guardian: 'Người giám hộ'}[req.parentRelation] || '';
       const birthParts = /^(\d{4})-(\d{2})-(\d{2})$/.exec(req.dateOfBirth || '');
       const birthDate = birthParts ? `${birthParts[3]}/${birthParts[2]}/${birthParts[1]}` : req.dateOfBirth;
+      const under16Req = applicantRole === 'student' && (Boolean(req.under16) || isUnder16(req.dateOfBirth));
+      const birthDateDisplay = under16Req && birthDate ? `${birthDate} (Dưới 16 tuổi — cần xác nhận PH)` : birthDate;
       const accountEmail = adminView ? users.find(u => u.uid === req.uid)?.email : null;
       const yearName = adminView ? years.items.find(y => y.id === req.schoolYearId)?.name : null;
       const item = el('article', {class: 'enrollment-item'},
@@ -10593,12 +10752,13 @@ async function adminPage({focusSection = activeAdminSubPage} = {}) {
           el('dl', {class: 'enrollment-grid'},
             detail('Lớp đăng ký', req.className ? formatClassDisplayName(req.className) : req.classId),
             yearName ? detail('Năm học', yearName) : null,
-            detail('Ngày sinh', birthDate),
+            detail('Ngày sinh', birthDateDisplay),
             accountEmail ? detail('Email tài khoản', accountEmail) : null,
             detail('Trường', req.schoolName),
             detail('Số điện thoại học sinh', req.studentPhone),
             detail('Tên phụ huynh', req.parentName ? `${req.parentName}${relation ? ` (${relation})` : ''}` : ''),
-            detail('Số điện thoại phụ huynh', req.parentPhone)
+            detail('Số điện thoại phụ huynh', req.parentPhone),
+            req.parentEmail ? detail('Email phụ huynh', req.parentEmail) : null
           ),
           (isRevision && (req.adminNotes || req.admin_notes)) ? el('p', {class: 'meta enrollment-revision-note', text: `Lời nhắn yêu cầu sửa: "${req.adminNotes || req.admin_notes}"`}) : null,
           el('div', {class: 'enrollment-actions'},
@@ -10661,6 +10821,222 @@ async function adminPage({focusSection = activeAdminSubPage} = {}) {
     }
   }
   approvalsPanel.append(enrollmentSection);
+
+  if (adminView) {
+    const dataRightsSection = el('section', {
+      id: 'data-rights-requests',
+      class: 'data-rights-admin-section'
+    });
+    const formatDrDate = ts => {
+      if (!ts) return '';
+      try {
+        return new Date(Number(ts)).toLocaleString('vi-VN', {
+          timeZone: 'Asia/Ho_Chi_Minh',
+          day: '2-digit',
+          month: '2-digit',
+          year: 'numeric',
+          hour: '2-digit',
+          minute: '2-digit'
+        });
+      } catch {
+        return '';
+      }
+    };
+    const drTypeBadgeClass = reqType =>
+      reqType === 'delete_account'
+        ? 'badge badge-danger'
+        : reqType === 'withdraw_consent'
+          ? 'badge badge-warning'
+          : 'badge badge-info';
+
+    dataRightsSection.append(
+      el(
+        'div',
+        {class: 'data-rights-section-head'},
+        el('h2', {class: 'data-rights-section-title', text: `Yêu cầu quyền dữ liệu cá nhân (${pendingDataRights.length} chờ xử lý)`}),
+        el('p', {
+          class: 'meta',
+          text: 'Đối chiếu danh tính và xác nhận trước khi khóa hoặc xóa dữ liệu học tập của thành viên (Luật 91/2025/QH15).'
+        })
+      )
+    );
+
+    if (!pendingDataRights.length) {
+      dataRightsSection.append(empty('Hiện không có phiếu yêu cầu quyền dữ liệu cá nhân nào đang chờ xử lý.'));
+    } else {
+      const pendingList = el('div', {class: 'data-rights-list'});
+      for (const reqItem of pendingDataRights) {
+        const noteInput = el('input', {
+          type: 'text',
+          class: 'data-rights-admin-note-input',
+          maxLength: 2000,
+          placeholder: 'Ghi chú phản hồi gửi tới email người yêu cầu (bắt buộc nếu từ chối)…',
+          'aria-label': `Ghi chú phản hồi cho phiếu ${reqItem.requestCode}`
+        });
+        const cardErr = el('p', {class: 'form-error', role: 'alert', hidden: true});
+
+        const submitDecision = async (decision, noteText) => {
+          cardErr.hidden = true;
+          cardErr.textContent = '';
+          await api('/api/admin/data-requests', {
+            method: 'POST',
+            body: {requestId: reqItem.id, decision, adminNote: noteText}
+          });
+          await adminPage();
+          status(
+            decision === 'approve'
+              ? `Đã hoàn tất xử lý phiếu ${reqItem.requestCode} và gửi email thông báo.`
+              : `Đã cập nhật phản hồi từ chối/bổ sung cho phiếu ${reqItem.requestCode}.`,
+            false,
+            'success'
+          );
+        };
+
+        const approveLabel =
+          reqItem.requestType === 'delete_account'
+            ? 'Duyệt & Xóa dữ liệu'
+            : reqItem.requestType === 'withdraw_consent'
+              ? 'Duyệt & Ngừng xử lý'
+              : 'Xác nhận hoàn tất';
+
+        const approveBtn = el(
+          'button',
+          {
+            type: 'button',
+            class: reqItem.requestType === 'delete_account' ? 'danger' : 'primary',
+            onclick: () => {
+              const noteText = noteInput.value.trim();
+              if (reqItem.requestType === 'profile_correction') {
+                run(() => submitDecision('approve', noteText));
+                return;
+              }
+              const confirmBody = el(
+                'div',
+                {class: 'data-rights-confirm-modal'},
+                el('p', {
+                  text:
+                    reqItem.requestType === 'delete_account'
+                      ? `Bạn sắp xóa và ẩn danh toàn bộ dữ liệu cá nhân của tài khoản "${reqItem.requesterName}" (${reqItem.requesterEmail || 'không có email'}). Toàn bộ hồ sơ, ảnh nhận diện, điểm danh, kết quả luyện đề và phiên đăng nhập sẽ bị xóa không thể khôi phục.`
+                      : `Bạn sắp tạm ngừng xử lý dữ liệu và khóa quyền truy cập lớp học của tài khoản "${reqItem.requesterName}" (${reqItem.requesterEmail || 'không có email'}).`
+                }),
+                el(
+                  'div',
+                  {class: 'actions data-rights-modal-actions'},
+                  el(
+                    'button',
+                    {
+                      type: 'button',
+                      class: reqItem.requestType === 'delete_account' ? 'danger' : 'primary',
+                      onclick: () =>
+                        run(async () => {
+                          $('editor').close();
+                          await submitDecision('approve', noteText);
+                        })
+                    },
+                    'Xác nhận thực thi ngay'
+                  ),
+                  el('button', {type: 'button', class: 'secondary', onclick: () => $('editor').close()}, 'Hủy bỏ')
+                )
+              );
+              modal(
+                reqItem.requestType === 'delete_account'
+                  ? `Xác nhận xóa dữ liệu (${reqItem.requestCode})`
+                  : `Xác nhận ngừng xử lý (${reqItem.requestCode})`,
+                confirmBody
+              );
+            }
+          },
+          approveLabel
+        );
+
+        const rejectBtn = el(
+          'button',
+          {
+            type: 'button',
+            class: 'secondary',
+            onclick: () => {
+              const noteText = noteInput.value.trim();
+              if (noteText.length < 5) {
+                cardErr.textContent = 'Vui lòng nhập lý do từ chối hoặc yêu cầu bổ sung (tối thiểu 5 ký tự).';
+                cardErr.hidden = false;
+                noteInput.focus();
+                return;
+              }
+              run(() => submitDecision('reject', noteText));
+            }
+          },
+          'Từ chối / Bổ sung'
+        );
+
+        const metaParts = [
+          reqItem.requesterEmail || 'Chưa có email',
+          reqItem.requesterRole || 'Thành viên',
+          reqItem.studentCode ? `Mã HS: ${reqItem.studentCode}` : null,
+          `Gửi lúc ${formatDrDate(reqItem.createdAt)} · Hạn tối đa ${reqItem.slaLabel}`
+        ].filter(Boolean);
+
+        pendingList.append(
+          el(
+            'article',
+            {class: 'data-rights-item-card is-pending'},
+            el(
+              'div',
+              {class: 'data-rights-item-head'},
+              el(
+                'div',
+                {class: 'data-rights-item-title-wrap'},
+                el('span', {class: 'data-rights-code', text: reqItem.requestCode}),
+                el('strong', {text: reqItem.requesterName || 'Thành viên'})
+              ),
+              el('span', {class: drTypeBadgeClass(reqItem.requestType), text: reqItem.shortTypeLabel || reqItem.typeLabel})
+            ),
+            el('p', {class: 'meta data-rights-item-meta', text: metaParts.join(' · ')}),
+            el('div', {class: 'data-rights-detail-box'}, el('p', {text: reqItem.details})),
+            cardErr,
+            el('div', {class: 'data-rights-admin-controls'}, noteInput, el('div', {class: 'data-rights-admin-actions'}, approveBtn, rejectBtn))
+          )
+        );
+      }
+      dataRightsSection.append(pendingList);
+    }
+
+    if (processedDataRights.length) {
+      const historyList = el(
+        'div',
+        {class: 'data-rights-list is-history'},
+        processedDataRights.slice(0, 15).map(item =>
+          el(
+            'article',
+            {class: 'data-rights-item-card'},
+            el(
+              'div',
+              {class: 'data-rights-item-head'},
+              el(
+                'div',
+                {class: 'data-rights-item-title-wrap'},
+                el('span', {class: 'data-rights-code', text: item.requestCode}),
+                el('strong', {text: item.requesterName || 'Thành viên'})
+              ),
+              el('span', {
+                class: item.status === 'approved' ? 'badge badge-success' : item.status === 'rejected' ? 'badge badge-danger' : 'badge',
+                text: item.statusLabel || DATA_RIGHTS_STATUS_LABELS[item.status] || item.status
+              })
+            ),
+            el('p', {
+              class: 'meta data-rights-item-meta',
+              text: `${item.shortTypeLabel || item.typeLabel} · Cập nhật: ${formatDrDate(item.resolvedAt || item.updatedAt)}`
+            }),
+            item.adminNote ? el('p', {class: 'meta data-rights-admin-reply', text: `Phản hồi: ${item.adminNote}`}) : null
+          )
+        )
+      );
+      dataRightsSection.append(
+        el('details', {class: 'data-rights-history-details'}, el('summary', {text: `Lịch sử phiếu đã xử lý (${processedDataRights.length})`}), historyList)
+      );
+    }
+
+    approvalsPanel.append(dataRightsSection);
+  }
 
   if (!adminView) {
     root.append(approvalsPanel);
@@ -10932,7 +11308,7 @@ async function adminPage({focusSection = activeAdminSubPage} = {}) {
     ...staffSummary.entries.map(e => e.uid)
   ]).size;
   const tabSpecs = [
-    {key: 'approvals', label: 'Duyệt hồ sơ', shortLabel: 'Duyệt hồ sơ', count: staffRequests.length + pendingRequests.length, panel: approvalsPanel},
+    {key: 'approvals', label: 'Duyệt hồ sơ', shortLabel: 'Duyệt hồ sơ', count: staffRequests.length + pendingRequests.length + pendingDataRights.length, panel: approvalsPanel},
     {key: 'accounts', label: 'Tài khoản & Phân quyền', shortLabel: 'Tài khoản', count: users.length, panel: accountsPanel},
     {key: 'memberships', label: 'Phân công thành viên', shortLabel: 'Thành viên', count: uniqueOpenMembersCount, panel: membershipsPanel},
     {key: 'catalog', label: 'Lớp học & Năm học', shortLabel: 'Lớp & Năm học', count: classes.length, panel: catalogPanel}
@@ -11176,7 +11552,7 @@ function openStudentStatusModal({studentEntry, targetClassId = '', nextStatus = 
       class: 'meta',
       text: isReactivating
         ? 'Học sinh sẽ được mở lại quyền truy cập và điểm danh trong lớp này.'
-        : 'Học sinh sẽ ngừng tham gia lớp được chọn; lịch sử điểm danh và bài nộp cũ vẫn được giữ nguyên.'
+        : 'Học sinh sẽ ngừng tham gia lớp được chọn; lịch sử điểm danh và nhận xét bài tập cũ vẫn được giữ nguyên.'
     })
   );
   modal(isReactivating ? 'Cho học sinh học lại' : 'Ngừng học tại lớp', f);
@@ -11299,11 +11675,26 @@ async function approvalDialog(req) {
   const matched = reqYearId ? visibleClasses().filter(c => (c.schoolYearId || c.school_year_id) === reqYearId) : [];
   const destinations = matched.length ? matched : visibleClasses();
   const parent = req.applicantRole === 'parent';
+  const under16Student = !parent && (Boolean(req.under16) || isUnder16(req.dateOfBirth));
   const fields = [['classId', 'Lớp được duyệt', 'select', req.classId, {items: destinations.map(c => ({value: c.id, label: c.name}))}]];
+  const guardianVerifyInput = under16Student ? el('input', {type: 'checkbox', name: 'guardianVerified'}) : null;
   const f = form(fields, parent ? 'Duyệt và liên kết phụ huynh' : 'Xác nhận duyệt vào lớp', async b => {
     const childUid = child?.input.value || '';
     if (parent && !childUid) throw Error('Hãy chọn học sinh đang học trong lớp để liên kết phụ huynh.');
-    const result = await api('/api/admin/enrollments/review', {method: 'POST', body: {requestId: req.id, version: req.version, action: 'approve', classId: b.classId, ...(parent ? {childUid} : {})}});
+    if (under16Student && !guardianVerifyInput?.checked) {
+      throw Error('Vui lòng xác nhận đã đối chiếu sự đồng ý của phụ huynh đối với học sinh dưới 16 tuổi trước khi duyệt vào lớp.');
+    }
+    const result = await api('/api/admin/enrollments/review', {
+      method: 'POST',
+      body: {
+        requestId: req.id,
+        version: req.version,
+        action: 'approve',
+        classId: b.classId,
+        ...(parent ? {childUid} : {}),
+        ...(under16Student ? {guardianVerified: true} : {})
+      }
+    });
     if (version !== viewVersion) return;
     $('editor').close();
     await adminPage();
@@ -11311,6 +11702,29 @@ async function approvalDialog(req) {
   });
   f.prepend(el('p', {text: `${req.fullName} · ${labels[req.applicantRole || 'student']}`}));
   const save = f.querySelector('button[type=submit]');
+  if (under16Student && guardianVerifyInput) {
+    const relationLabel = {mother: 'Mẹ', father: 'Bố', guardian: 'Người giám hộ'}[req.parentRelation] || 'Phụ huynh';
+    const parentContact = `${req.parentName || 'Chưa cung cấp'} (${relationLabel}) · SĐT: ${req.parentPhone || 'Chưa có'}${req.parentEmail ? ` · Email: ${req.parentEmail}` : ''}`;
+    const verifyBox = el(
+      'div',
+      {class: 'under16-admin-verify-box'},
+      el('p', {class: 'under16-consent-title', text: 'Xác minh phụ huynh cho học sinh dưới 16 tuổi (Điều 24 Luật 91/2025/QH15)'}),
+      el('p', {class: 'under16-consent-desc', text: `Thông tin phụ huynh: ${parentContact}`}),
+      el(
+        'label',
+        {class: 'consent-check'},
+        guardianVerifyInput,
+        el('span', {
+          text: 'Tôi xác nhận đã liên hệ/đối chiếu và có sự đồng ý của cha, mẹ hoặc người giám hộ hợp pháp đối với học sinh dưới 16 tuổi này trước khi duyệt vào lớp.'
+        })
+      )
+    );
+    save.before(verifyBox);
+    save.disabled = true;
+    guardianVerifyInput.addEventListener('change', () => {
+      save.disabled = !guardianVerifyInput.checked;
+    });
+  }
   const child = parent ? field('childUid', 'Học sinh liên kết', 'select', '', {items: [{value: '', label: 'Đang tải danh sách học sinh…'}]}) : null;
   const hint = el('p', {class: 'meta', role: 'status'});
   if (child) save.before(child.label, hint);
@@ -11406,8 +11820,13 @@ function rolesInput(values = [], options = {}) {
 async function settings(initialTab = activeSettingsTab) {
   activeSettingsTab = resolveAccountTab(initialTab);
   const version = loadingPage('Tài khoản cá nhân');
-  const rawProfile = await api('/api/profile');
+  const [rawProfile, rawDataRequests] = await Promise.all([
+    api('/api/profile'),
+    api('/api/profile/data-requests').catch(() => ({items: []}))
+  ]);
   if (version !== viewVersion) return;
+
+  let myDataRequests = Array.isArray(rawDataRequests?.items) ? rawDataRequests.items : [];
 
   const accountEmail = auth.currentUser?.email || rawProfile?.email || me?.email || '';
   let profile = normalizeAccountProfile(rawProfile, me, accountEmail);
@@ -12035,7 +12454,7 @@ async function settings(initialTab = activeSettingsTab) {
           el(
             'p',
             {class: 'meta'},
-            'Bạn có thể thêm lớp, đăng thông báo, điểm danh hoặc làm đề thử. Bấm nút dưới đây để khôi phục dữ liệu mẫu ban đầu.'
+            'Bạn có thể thoải mái thử nghiệm chỉnh sửa lớp học, điểm danh, thông báo, luyện đề hay gửi phiếu quyền dữ liệu rồi khôi phục dữ liệu mẫu mặc định bất cứ lúc nào.'
           ),
           el(
             'button',
@@ -12049,8 +12468,7 @@ async function settings(initialTab = activeSettingsTab) {
                 await loadApp();
               })
             },
-            icon('refresh'),
-            el('span', {text: 'Đặt lại dữ liệu Demo'})
+            'Đặt lại dữ liệu Demo'
           )
         )
       : null;
@@ -12257,6 +12675,304 @@ async function settings(initialTab = activeSettingsTab) {
   }
 
   function renderPrivacyTab() {
+    const formatDrDate = ts => {
+      if (!ts) return '';
+      try {
+        return new Date(Number(ts)).toLocaleString('vi-VN', {
+          timeZone: 'Asia/Ho_Chi_Minh',
+          day: '2-digit',
+          month: '2-digit',
+          year: 'numeric',
+          hour: '2-digit',
+          minute: '2-digit'
+        });
+      } catch {
+        return '';
+      }
+    };
+
+    let exportingData = false;
+    const exportLabelEl = el('span', {class: 'data-rights-export-label', text: 'Tải bản sao dữ liệu (.json)'});
+    const exportBtn = el(
+      'button',
+      {
+        type: 'button',
+        class: 'button primary data-rights-export-btn',
+        onclick: async () => {
+          if (exportingData) return;
+          exportingData = true;
+          exportBtn.disabled = true;
+          const prevLabel = exportLabelEl.textContent || 'Tải bản sao dữ liệu (.json)';
+          exportLabelEl.textContent = 'Đang chuẩn bị bản sao…';
+          try {
+            const exported = await api('/api/profile/export');
+            const blob = new Blob([JSON.stringify(exported, null, 2)], {type: 'application/json;charset=utf-8'});
+            const url = URL.createObjectURL(blob);
+            const a = el('a', {href: url, download: buildExportFilename(me.uid), hidden: true});
+            document.body.append(a);
+            a.click();
+            a.remove();
+            setTimeout(() => URL.revokeObjectURL(url), 4000);
+            status('Đã tải về bản sao dữ liệu cá nhân (.json) của bạn.', false, 'success');
+          } catch (err) {
+            status(friendly(err), true);
+          } finally {
+            exportingData = false;
+            exportBtn.disabled = false;
+            exportLabelEl.textContent = prevLabel;
+          }
+        }
+      },
+      icon('download'),
+      exportLabelEl
+    );
+
+    const exportBox = el(
+      'div',
+      {class: 'data-rights-export-box'},
+      el(
+        'div',
+        {class: 'data-rights-export-copy'},
+        el('strong', {text: 'Xuất bản sao dữ liệu cá nhân tức thì'}),
+        el('p', {
+          class: 'meta',
+          text: 'Tải về tệp JSON gồm thông tin tài khoản, hồ sơ xếp lớp, liên kết gia đình, điểm danh, nhận xét bài tập, kết quả luyện đề, bài viết diễn đàn và lịch sử đồng ý của riêng bạn.'
+        })
+      ),
+      exportBtn
+    );
+
+    const typeSelect = el(
+      'select',
+      {
+        id: 'data-rights-type-select',
+        name: 'requestType',
+        class: 'data-rights-select'
+      },
+      ...DATA_RIGHTS_TYPE_LIST.map(spec =>
+        el('option', {
+          value: spec.id,
+          text: `${spec.label} (tối đa ${spec.slaLabel})`,
+          disabled: isAdminAccount && spec.requiresImpactAck
+        })
+      )
+    );
+    const impactAckInput = el('input', {type: 'checkbox', name: 'confirmImpact', id: 'data-rights-impact-ack'});
+    const impactWarningBox = el(
+      'div',
+      {class: 'data-rights-impact-box', hidden: true},
+      el('p', {
+        class: 'data-rights-impact-text',
+        text: 'Yêu cầu rút đồng ý hoặc xóa tài khoản sẽ được gửi tới Ban Quản trị đối chiếu và xác nhận để tránh trường hợp học sinh thao tác nhầm làm mất bảng điểm, lịch sử điểm danh đang theo học. Khi được duyệt, quyền truy cập lớp học của tài khoản này sẽ chấm dứt.'
+      }),
+      el(
+        'label',
+        {class: 'consent-check data-rights-ack-label', for: 'data-rights-impact-ack'},
+        impactAckInput,
+        el('span', {text: 'Tôi hiểu hệ quả đối với việc truy cập lớp học và xác nhận gửi yêu cầu này.'})
+      )
+    );
+    const detailsInput = el('textarea', {
+      id: 'data-rights-details-input',
+      name: 'details',
+      class: 'data-rights-textarea',
+      rows: 3,
+      minLength: 5,
+      maxLength: 2000,
+      required: true,
+      placeholder: 'Mô tả rõ nội dung cần chỉnh sửa, lý do rút đồng ý hoặc yêu cầu xóa dữ liệu…'
+    });
+    const reqErrBox = el('p', {class: 'form-error', role: 'alert', hidden: true, tabIndex: -1});
+    const reqSubmitBtn = el(
+      'button',
+      {type: 'submit', class: 'primary data-rights-submit-btn'},
+      'Gửi phiếu yêu cầu trên hệ thống'
+    );
+
+    const syncImpactVisibility = () => {
+      const spec = getDataRightsTypeSpec(typeSelect.value);
+      const needsAck = Boolean(spec?.requiresImpactAck);
+      impactWarningBox.hidden = !needsAck;
+      if (!needsAck) impactAckInput.checked = false;
+    };
+    typeSelect.addEventListener('change', () => {
+      reqErrBox.hidden = true;
+      reqErrBox.textContent = '';
+      syncImpactVisibility();
+    });
+    syncImpactVisibility();
+
+    const historyHost = el('div', {class: 'data-rights-history-host'});
+    function renderMyRequestsList() {
+      if (!myDataRequests.length) {
+        historyHost.replaceChildren(
+          el('p', {
+            class: 'meta data-rights-empty-hint',
+            text: 'Bạn chưa gửi phiếu yêu cầu quyền dữ liệu nào trên hệ thống.'
+          })
+        );
+        return;
+      }
+      const list = el(
+        'div',
+        {class: 'data-rights-list'},
+        myDataRequests.map(item => {
+          const badgeClass =
+            item.status === 'approved'
+              ? 'badge badge-success'
+              : item.status === 'rejected'
+                ? 'badge badge-danger'
+                : item.status === 'pending'
+                  ? 'badge badge-warning'
+                  : 'badge';
+          const cancelBtn =
+            item.status === 'pending'
+              ? el(
+                  'button',
+                  {
+                    type: 'button',
+                    class: 'account-secondary-btn data-rights-cancel-btn',
+                    onclick: async () => {
+                      cancelBtn.disabled = true;
+                      try {
+                        const res = await api('/api/profile/data-requests', {
+                          method: 'POST',
+                          body: {action: 'cancel', requestId: item.id}
+                        });
+                        if (res?.item) {
+                          myDataRequests = myDataRequests.map(r => (r.id === item.id ? res.item : r));
+                          renderMyRequestsList();
+                        }
+                        status(`Đã hủy phiếu ${item.requestCode}.`, false, 'success');
+                      } catch (err) {
+                        cancelBtn.disabled = false;
+                        status(friendly(err), true);
+                      }
+                    }
+                  },
+                  'Hủy yêu cầu'
+                )
+              : null;
+          return el(
+            'article',
+            {class: `data-rights-item-card${item.status === 'pending' ? ' is-pending' : ''}`},
+            el(
+              'div',
+              {class: 'data-rights-item-head'},
+              el(
+                'div',
+                {class: 'data-rights-item-title-wrap'},
+                el('span', {class: 'data-rights-code', text: item.requestCode}),
+                el('strong', {text: item.shortTypeLabel || item.typeLabel})
+              ),
+              el('span', {class: badgeClass, text: item.statusLabel || DATA_RIGHTS_STATUS_LABELS[item.status] || item.status})
+            ),
+            el('p', {
+              class: 'meta data-rights-item-meta',
+              text: `Gửi lúc ${formatDrDate(item.createdAt)} · Hạn xử lý tối đa ${item.slaLabel}`
+            }),
+            el('p', {class: 'data-rights-item-detail', text: item.details}),
+            item.adminNote ? el('p', {class: 'meta data-rights-admin-reply', text: `Phản hồi Ban Quản trị: ${item.adminNote}`}) : null,
+            cancelBtn ? el('div', {class: 'data-rights-item-actions'}, cancelBtn) : null
+          );
+        })
+      );
+      historyHost.replaceChildren(
+        el('h3', {class: 'account-subheading', text: `Phiếu yêu cầu của tôi (${myDataRequests.length})`}),
+        list
+      );
+    }
+    renderMyRequestsList();
+
+    const requestForm = el(
+      'form',
+      {
+        class: 'data-rights-form',
+        onsubmit: async e => {
+          e.preventDefault();
+          reqErrBox.hidden = true;
+          reqErrBox.textContent = '';
+          const check = validateDataRightsInput({
+            requestType: typeSelect.value,
+            details: detailsInput.value,
+            confirmImpact: impactAckInput.checked,
+            isAdminAccount
+          });
+          if (!check.valid) {
+            reqErrBox.textContent = check.error;
+            reqErrBox.hidden = false;
+            reqErrBox.focus();
+            return;
+          }
+          reqSubmitBtn.disabled = true;
+          reqSubmitBtn.textContent = 'Đang gửi yêu cầu…';
+          try {
+            const res = await api('/api/profile/data-requests', {
+              method: 'POST',
+              body: {
+                requestType: check.requestType,
+                details: check.details,
+                confirmImpact: impactAckInput.checked
+              }
+            });
+            if (res?.item) {
+              myDataRequests = [res.item, ...myDataRequests.filter(r => r.id !== res.item.id)];
+              renderMyRequestsList();
+            }
+            detailsInput.value = '';
+            impactAckInput.checked = false;
+            syncImpactVisibility();
+            const codeText = res?.item?.requestCode || '';
+            const mailHint = res?.notifications?.userNotified ? ' và đã gửi email xác nhận tiếp nhận' : '';
+            status(`Đã tiếp nhận phiếu ${codeText}${mailHint}.`, false, 'success');
+          } catch (err) {
+            reqErrBox.textContent = friendly(err);
+            reqErrBox.hidden = false;
+            reqErrBox.focus();
+          } finally {
+            reqSubmitBtn.disabled = false;
+            reqSubmitBtn.textContent = 'Gửi phiếu yêu cầu trên hệ thống';
+          }
+        }
+      },
+      el('h3', {class: 'account-subheading', text: 'Gửi phiếu yêu cầu quyền dữ liệu trực tiếp'}),
+      isAdminAccount
+        ? el('p', {
+            class: 'meta',
+            text: 'Tài khoản Quản trị viên có thể xuất bản sao và gửi yêu cầu điều chỉnh hồ sơ; chức năng tự khóa/xóa tài khoản quản trị được tắt để bảo vệ lớp học.'
+          })
+        : null,
+      reqErrBox,
+      el(
+        'label',
+        {class: 'account-field-label', for: 'data-rights-type-select'},
+        el('span', {class: 'field-label', text: 'Loại yêu cầu'}),
+        typeSelect
+      ),
+      impactWarningBox,
+      el(
+        'label',
+        {class: 'account-field-label', for: 'data-rights-details-input'},
+        el('span', {class: 'field-label'}, 'Nội dung chi tiết / Lý do yêu cầu', el('span', {class: 'required-mark', 'aria-hidden': 'true', text: ' *'})),
+        detailsInput
+      ),
+      el('div', {class: 'data-rights-form-actions'}, reqSubmitBtn)
+    );
+
+    const selfServiceCard = el(
+      'section',
+      {class: 'account-card data-rights-card'},
+      buildCardHead(
+        'shield',
+        'Tự trích xuất & Gửi yêu cầu dữ liệu cá nhân',
+        'Thao tác trực tiếp trên hệ thống, nhận email xác nhận tiếp nhận tự động.'
+      ),
+      exportBox,
+      el('hr', {class: 'data-rights-divider'}),
+      requestForm,
+      historyHost
+    );
+
     const slaItems = [
       {time: '02 ngày làm việc', title: 'Xác nhận yêu cầu', desc: 'Tiếp nhận và hướng dẫn.'},
       {time: '10 ngày', title: 'Xem / sửa / cung cấp', desc: 'Xem, sửa hoặc trích xuất dữ liệu.'},
@@ -12268,13 +12984,13 @@ async function settings(initialTab = activeSettingsTab) {
       'section',
       {class: 'account-card'},
       buildCardHead(
-        'shield',
-        'Quyền về dữ liệu cá nhân & Pháp lý',
+        'notice',
+        'Thời hạn giải quyết & Tài liệu pháp lý',
         'Theo Luật 91/2025/QH15 và Nghị định 356/2025/NĐ-CP.'
       ),
       el('p', {
         class: 'meta',
-        text: 'Bạn hoặc phụ huynh/người giám hộ có quyền xem, sửa, rút đồng ý, hạn chế hoặc xóa dữ liệu cá nhân theo mốc xử lý bên dưới.'
+        text: 'Bạn hoặc phụ huynh/người giám hộ có quyền xem, tải bản sao, sửa, rút đồng ý, hạn chế hoặc xóa dữ liệu cá nhân theo mốc xử lý bên dưới.'
       }),
       el(
         'div',
@@ -12324,26 +13040,10 @@ async function settings(initialTab = activeSettingsTab) {
     const supportCard = el(
       'section',
       {class: 'account-card'},
-      buildCardHead('mail', 'Hỗ trợ tài khoản & Thông tin đối chiếu', `Kênh hỗ trợ: ${SUPPORT_EMAIL}`),
+      buildCardHead('mail', 'Kênh liên hệ dự phòng & Thông tin đối chiếu', `Email hỗ trợ: ${SUPPORT_EMAIL}`),
       el(
         'div',
         {class: 'account-support-actions'},
-        el(
-          'a',
-          {
-            class: 'button primary',
-            href: buildSupportMailtoHref({
-              topic: 'profile_update',
-              name: profile.displayName,
-              email: profile.email,
-              studentCode: codeValue,
-              uid: me.uid,
-              roleLabel: roleText
-            })
-          },
-          icon('edit'),
-          el('span', {text: 'Gửi yêu cầu chỉnh sửa hồ sơ / đổi lớp'})
-        ),
         el(
           'a',
           {
@@ -12357,8 +13057,8 @@ async function settings(initialTab = activeSettingsTab) {
               roleLabel: roleText
             })
           },
-          icon('shield'),
-          el('span', {text: 'Gửi yêu cầu về dữ liệu cá nhân'})
+          icon('mail'),
+          el('span', {text: 'Liên hệ hỗ trợ qua email'})
         ),
         el(
           'a',
@@ -12413,7 +13113,7 @@ async function settings(initialTab = activeSettingsTab) {
       )
     );
 
-    return el('div', {class: 'account-stack'}, privacyCard, supportCard);
+    return el('div', {class: 'account-stack'}, selfServiceCard, privacyCard, supportCard);
   }
 
   function renderActiveTab(tabId) {
@@ -12503,7 +13203,7 @@ async function initializeAuthentication() {
           redirectConsented = sessionStorage.getItem('mc_google_register_consent') === '1';
           sessionStorage.removeItem('mc_google_register_consent');
         } catch {}
-        await beginOtp({provider: 'google', consentPrivacy: redirectConsented, policyVersion: '1.1'});
+        await beginOtp({provider: 'google', consentPrivacy: redirectConsented, policyVersion: '1.2'});
       } else if (redirect === null && $('status').querySelector('.toast-text')?.textContent === 'Đang hoàn tất đăng nhập Google…') {
         status('Chưa hoàn tất đăng nhập Google. Vui lòng thử lại.', true);
       } else if (auth.currentUser) {
@@ -12638,7 +13338,7 @@ function promotionEditor(users, years, memberships) {
           el('div', {class: 'promotion-preview-list'},
             ...plan.creates.map(c => el('p', {class: 'meta', text: `${users.find(u => u.uid === c.studentId)?.display_name || c.studentId} ➔ ${classes.find(k => k.id === c.classId)?.name || c.classId}`}))
           ),
-          el('p', {class: 'meta', text: 'Lớp, tài liệu và bài nộp của các năm trước được bảo lưu nguyên vẹn. Phương án có hiệu lực trong 15 phút.'})
+          el('p', {class: 'meta', text: 'Lớp, tài liệu và kết quả học tập của các năm trước được bảo lưu nguyên vẹn. Phương án có hiệu lực trong 15 phút.'})
         )
       );
       const confirm = el('input', {type: 'checkbox'});
@@ -13452,6 +14152,7 @@ if (typeof window !== 'undefined' && ['localhost','127.0.0.1'].includes(location
       selectedClass = workspaceSource = workspace = null;
       $('workspace').hidden = false;
       $('logout').hidden = false;
+      syncAccountIdentityUI();
       navigation();
       await adminPage();
     } else if (mode === 'new_student') {

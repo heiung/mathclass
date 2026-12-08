@@ -1,16 +1,16 @@
 // Copyright (c) 2026 HeiuNG. All Rights Reserved.
 'use strict';
 
-const site = process.env.APP_URL || 'https://mathcenter.example.com';
-const supportEmail = process.env.SUPPORT_EMAIL || 'admin@example.com';
+const site = 'https://mathcenter.example.com';
+const supportEmail = 'lienhe@example.com';
 const palette = {
-  navy: '#082c60',
-  primary: '#013f93',
+  navy: '#073f94',
+  primary: '#0b5cc9',
   ink: '#0f2342',
   body: '#1e3350',
   muted: '#475d76',
   subtle: '#5a7089',
-  link: '#013f93',
+  link: '#0b5cc9',
   canvas: '#eef3f9',
   paper: '#ffffff',
   surface: '#f8fafd',
@@ -199,12 +199,12 @@ img{-ms-interpolation-mode:bicubic;border:0;outline:none;text-decoration:none}
 <table ${table} bgcolor="${palette.canvas}" style="background:${palette.canvas};font-family:${fontStack};color:${palette.ink};">
 <tr><td class="em-outer" align="center" style="padding:24px 16px;">
 <!--[if mso]><table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0"><tr><td><![endif]-->
-<table class="em-card" ${table} bgcolor="${palette.paper}" style="max-width:600px;width:100%;background:${palette.paper};border:1px solid #d5e1ef;border-radius:12px;overflow:hidden;box-shadow:0 4px 18px rgba(8,44,96,0.06);">
-<tr><td bgcolor="${palette.navy}" class="em-hdr" style="padding:16px 28px;border-top:4px solid ${palette.accent};border-radius:11px 11px 0 0;">
+<table class="em-card" ${table} bgcolor="${palette.paper}" style="max-width:600px;width:100%;background:${palette.paper};border:1px solid #d5e1ef;border-radius:12px;overflow:hidden;box-shadow:0 4px 18px rgba(11,92,201,0.08);">
+<tr><td bgcolor="${palette.navy}" class="em-hdr" style="background:linear-gradient(135deg,#0b5cc9 0%,#073f94 100%);padding:16px 28px;border-top:4px solid ${palette.accent};border-radius:11px 11px 0 0;">
   <table ${table}><tr>
     <td valign="middle">
       <table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>
-        <td valign="middle" style="padding-right:12px;"><img src="${site}/logo.png?v=20261119_brand_v2" alt="Logo Trung tâm bồi dưỡng Toán" width="38" height="38" style="display:block;width:38px;height:38px;border-radius:8px;"></td>
+        <td valign="middle" style="padding-right:12px;"><img src="${site}/logo.png?v=20261207_brand_v3" alt="Logo Trung tâm bồi dưỡng Toán" width="38" height="38" style="display:block;width:38px;height:38px;border-radius:8px;"></td>
         <td valign="middle">
           <div style="color:#ffffff;font-weight:700;font-size:17px;line-height:1.25;">Trung tâm bồi dưỡng Toán</div>
           <div style="color:#c7dbf7;font-size:12px;line-height:1.35;margin-top:2px;">Hiểu bản chất &ndash; Vững tư duy</div>

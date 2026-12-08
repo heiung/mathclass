@@ -1310,7 +1310,7 @@ export async function renderOperationsWorkspace({
       h('option', { value: '24', text: '24 giờ gần nhất' }),
       h('option', { value: '168', text: '7 ngày gần nhất' }),
       h('option', { value: '720', text: '30 ngày gần nhất' }),
-      h('option', { value: 'all', text: 'Toàn bộ lịch sử (180 ngày)' })
+      h('option', { value: 'all', text: 'Toàn bộ lịch sử (365 ngày)' })
     );
 
     const tbody = h('tbody');

@@ -771,7 +771,7 @@ export async function notices(request, path, {db, actor, session = null, env, op
       sessionIdHash: session?.idHash || null,
       sessionExpiresAt: session?.expiresAt || null
     });
-    const baseOrigin = env.API_PUBLIC_ORIGIN || new URL(request.url).origin;
+    const baseOrigin = env.ALLOWED_ORIGIN === 'https://mathcenter.example.com' ? 'https://api.example.com' : new URL(request.url).origin;
     const includeExt = new URL(request.url).searchParams.get('ext') === '1' && String(file.content_type || '').startsWith('video/');
     const path = includeExt ? `/api/notice-media/stream${videoExtensionForMime(file.content_type)}` : '/api/notice-media';
     return json({url: `${baseOrigin}${path}?ticket=${encodeURIComponent(ticket)}`});

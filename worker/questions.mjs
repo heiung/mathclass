@@ -295,7 +295,7 @@ export function checkExamStructure(examType, items, { requireFull = false } = {}
       const hasP2 = p2.length > 0;
       const hasP3 = p3.length > 0;
       if (!hasP1 && !hasP2 && !hasP3) errors.push('Đề HSA chưa có câu hỏi nào.');
-      if (hasP1 && p1.length !== 50) errors.push(`Phần 1 (Định lượng) cần đủ 50 câu (hiện có ${p1.length}/50).`);
+      if (hasP1 && p1.length !== 50) errors.push(`Phần 1 (Tư duy Định lượng) cần đủ 50 câu (hiện có ${p1.length}/50).`);
       if (hasP2 && p2.length !== 50) errors.push(`Phần 2 (Định tính) cần đủ 50 câu (hiện có ${p2.length}/50).`);
       if (hasP3) {
         for (const [subj, cnt] of Object.entries(counts.part_3)) {

@@ -346,7 +346,7 @@ test('admin-only operations endpoints enforce authorization, record heartbeat, a
       { id: studentHash, uid: 'student-1', created_at: now - 5000, expires_at: now + 3600000 }
     ],
     mc_accounts: [
-      { uid: 'admin-1', display_name: 'GV. Nguyễn Minh Anh', email: 'admin@example.test', status: 'active', roles: ['admin', 'teacher'] },
+      { uid: 'admin-1', display_name: 'Giáo viên phụ trách', email: 'admin@example.test', status: 'active', roles: ['admin', 'teacher'] },
       { uid: 'teacher-1', display_name: 'Thầy A', email: 'teacher@example.test', status: 'active', roles: ['teacher'] },
       { uid: 'student-1', display_name: 'Em B', email: 'student@example.test', status: 'active', roles: ['student'] }
     ],
@@ -360,7 +360,7 @@ test('admin-only operations endpoints enforce authorization, record heartbeat, a
         id: 9001,
         created_at: now - 10000,
         actor_uid: 'admin-1',
-        actor_name: 'GV. Nguyễn Minh Anh',
+        actor_name: 'Giáo viên phụ trách',
         actor_email: 'admin@example.test',
         actor_role: 'admin',
         category: 'auth',
@@ -462,6 +462,33 @@ test('admin-only operations endpoints enforce authorization, record heartbeat, a
   assert.equal(enrichedAtt?.target_label, '12A1 · Nâng cao');
   assert.equal(enrichedAtt?.target_account_name, 'Em B');
 
+  // Hours filter supports full 365-day window (not capped at 180 days / 4320 hours)
+  db.tables.mc_audit_logs.push({
+    id: 99999,
+    created_at: Date.now() - 200 * 86400000,
+    actor_uid: 'admin-1',
+    actor_name: 'Admin',
+    actor_email: 'admin@example.invalid',
+    actor_role: 'admin',
+    category: 'system',
+    action: 'system.retention_check',
+    summary: 'Nhật ký 200 ngày trước',
+    target_type: '',
+    target_id: '',
+    http_method: 'POST',
+    route: '/api/admin/operations/cleanup',
+    status_code: 200,
+    outcome: 'success',
+    duration_ms: 10,
+    cf_colo: 'SGN',
+    ip_hash: '',
+    meta: {}
+  });
+  const logs180 = await (await call('/api/admin/operations/logs?hours=4320', adminTok, 'admin-1')).json();
+  assert.equal(logs180.items.some(i => i.action === 'system.retention_check'), false);
+  const logs365 = await (await call('/api/admin/operations/logs?hours=8760', adminTok, 'admin-1')).json();
+  assert.equal(logs365.items.some(i => i.action === 'system.retention_check'), true);
+
   // Admin dashboard returns presence, traffic, health and audit logs (including prior 403 denials & operations24h)
   const dashRes = await call('/api/admin/operations/dashboard', adminTok, 'admin-1');
   assert.equal(dashRes.status, 200);
@@ -514,14 +541,31 @@ test('PostgreSQL migration creates RLS-protected presence & audit tables and upd
       ['a'.repeat(64), 'qa_user', now - 1000, 'b'.repeat(64), now - 90000000]
     );
     await pg.query(
-      'insert into public.mc_audit_logs(created_at,actor_uid,category,action,summary,outcome) values($1,$2,$3,$4,$5,$6),($7,$2,$3,$4,$8,$6)',
-      [now - 1000, 'qa_user', 'auth', 'auth.login', 'Recent', 'success', now - 16000000000, 'Old']
+      'insert into public.mc_audit_logs(created_at,actor_uid,category,action,summary,outcome,target_type) values($1,$2,$3,$4,$5,$6,$7),($8,$2,$3,$4,$9,$6,$7),($10,$2,$3,$4,$11,$6,$7),($10,$2,$3,$4,$12,$6,$13)',
+      [
+        now - 1000,
+        'qa_user',
+        'auth',
+        'auth.login',
+        'Recent',
+        'success',
+        '',
+        now - 16000000000,
+        'SixMonthsOld',
+        now - 33000000000,
+        'Beyond12Months',
+        'OldConsent',
+        'consent_evidence'
+      ]
     );
 
     const removed = (await pg.query('select public.mc_cleanup_expired_auth() as removed')).rows[0].removed;
     assert.equal(removed, 2);
     assert.equal((await pg.query('select count(*)::int as n from public.mc_active_presence')).rows[0].n, 1);
-    assert.equal((await pg.query('select count(*)::int as n from public.mc_audit_logs')).rows[0].n, 1);
+    const remainingSummaries = (
+      await pg.query('select summary from public.mc_audit_logs order by id asc')
+    ).rows.map(r => r.summary);
+    assert.deepEqual(remainingSummaries, ['Recent', 'SixMonthsOld', 'OldConsent']);
 
     await pg.query('select public.mc_increment_ops_usage($1::date, $2, $3, $4)', ['2026-11-28', 15, 2048, 4096]);
     await pg.query('select public.mc_increment_ops_usage($1::date, $2, $3, $4)', ['2026-11-28', 5, 1024, 512]);
@@ -597,7 +641,7 @@ test('collectInfrastructureQuotas integrates Drive, Cloudflare, GCP Monitoring R
         { status: 200 }
       );
     }
-    if (u.startsWith('https://monitoring.googleapis.com/v3/projects/your-firebase-project-id/timeSeries')) {
+    if (u.startsWith('https://monitoring.googleapis.com/v3/projects/mathcenter/timeSeries')) {
       if (u.includes('sent_bytes_count')) {
         return new Response(
           JSON.stringify({
@@ -623,10 +667,10 @@ test('collectInfrastructureQuotas integrates Drive, Cloudflare, GCP Monitoring R
     GOOGLE_DRIVE_CLIENT_SECRET: 'drive-secret',
     GOOGLE_DRIVE_REFRESH_TOKEN: 'drive-refresh',
     CLOUDFLARE_ANALYTICS_TOKEN: 'cf-tok',
-    CLOUDFLARE_ACCOUNT_ID: 'your-cloudflare-account-id',
+    CLOUDFLARE_ACCOUNT_ID: '00000000000000000000000000000000',
     GCP_MONITORING_SA_JSON: JSON.stringify({
-      project_id: 'your-firebase-project-id',
-      client_email: 'mc-ops-monitor@example.iam.gserviceaccount.com',
+      project_id: 'mathcenter',
+      client_email: 'mc-ops-monitor@mathcenter.iam.gserviceaccount.com',
       private_key: privateKey
     })
   };
@@ -681,7 +725,7 @@ test('collectInfrastructureQuotas integrates Drive, Cloudflare, GCP Monitoring R
 
   // Verify getGcpMonitoringAccessToken handles escaped \\n in PEM
   const { accessToken } = await getGcpMonitoringAccessToken(
-    { client_email: 'mc-ops-monitor@example.iam.gserviceaccount.com', private_key: privateKey.replace(/\n/g, '\\n') },
+    { client_email: 'mc-ops-monitor@mathcenter.iam.gserviceaccount.com', private_key: privateKey.replace(/\n/g, '\\n') },
     { fetchImpl: mockFetch, now: now + 1000 }
   );
   assert.equal(accessToken, 'gcp_tok_123');
@@ -703,7 +747,7 @@ test('practice fullscreen proctoring enforces 3-warning limit, logs events, and 
       { id: teacherHash, uid: 'teacher-1', created_at: now - 5000, expires_at: now + 3600000 }
     ],
     mc_accounts: [
-      { uid: 'admin-1', display_name: 'GV. Nguyễn Minh Anh', email: 'admin@example.test', status: 'active', roles: ['admin', 'teacher'] },
+      { uid: 'admin-1', display_name: 'Giáo viên phụ trách', email: 'admin@example.test', status: 'active', roles: ['admin', 'teacher'] },
       { uid: 'teacher-1', display_name: 'Thầy A', email: 'teacher@example.test', status: 'active', roles: ['teacher'] },
       { uid: 'student-1', display_name: 'Nguyễn Văn An', email: 'an@example.test', status: 'active', roles: ['student'], student_code: 'MC099' }
     ],
@@ -906,7 +950,7 @@ test('Per-exam class results and proctor-events endpoints enforce staff class au
     ],
     mc_accounts: [
       { uid: 'admin-1', display_name: 'Admin', roles: ['admin'], status: 'active' },
-      { uid: 'teacher-1', display_name: 'GV. Nguyễn Minh Anh', roles: ['teacher'], status: 'active' },
+      { uid: 'teacher-1', display_name: 'Giáo viên phụ trách', roles: ['teacher'], status: 'active' },
       { uid: 'asst-perm', display_name: 'Trợ giảng có quyền', roles: ['assistant'], status: 'active' },
       { uid: 'asst-noperm', display_name: 'Trợ giảng điểm danh', roles: ['assistant'], status: 'active' },
       { uid: 'student-1', display_name: 'Nguyễn Minh Quân', student_code: 'MC001', roles: ['student'], status: 'active' },

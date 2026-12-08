@@ -187,7 +187,7 @@ async function assertCleanGeometry(page, label) {
     await page.waitForSelector('#admin-subpanel-staff', {state: 'visible'});
     await assertCleanGeometry(page, 'desktop-staff');
 
-    const dualStaffRow = page.locator('#admin-subpanel-staff tbody tr', {hasText: 'Lê Hoàng Nam'});
+    const dualStaffRow = page.locator('#admin-subpanel-staff tbody tr', {hasText: 'Nguyễn Minh Khôi'});
     await dualStaffRow.waitFor({state: 'visible'});
     const dualText = await dualStaffRow.innerText();
     assert.match(dualText, /Giáo viên/);
@@ -202,7 +202,7 @@ async function assertCleanGeometry(page, label) {
     const visibleAccountRows = await page.locator('#admin-panel-accounts tbody tr:not([hidden])').count();
     assert.equal(visibleAccountRows, 1);
     const datAccountRow = page.locator('#admin-panel-accounts tbody tr:not([hidden])').first();
-    assert.match(await datAccountRow.innerText(), /Lê Hoàng Nam/);
+    assert.match(await datAccountRow.innerText(), /Nguyễn Minh Khôi/);
 
     // Giả lập đứt kết nối lần gửi đầu tiên khi bỏ vai trò Trợ giảng -> tự động thử lại, lưu thành công và giữ nguyên bộ lọc
     let interceptedPostCount = 0;
@@ -226,7 +226,7 @@ async function assertCleanGeometry(page, label) {
     await page.unroute('**/api/admin/accounts', abortOnceHandler);
     assert.equal(interceptedPostCount, 2, 'Idempotent POST should retry automatically once after transient network abort');
     assert.equal(await page.locator('#status.error').count(), 0, 'No red error toast should be visible after recovery');
-    assert.equal(await page.locator('#admin-panel-accounts .account-search-input').inputValue(), 'trogiang@example.test');
+    assert.equal(await page.locator('#admin-panel-accounts .account-search-input').inputValue(), 'hocvien.mau@example.com');
     const savedDatRow = page.locator('#admin-panel-accounts tbody tr:not([hidden])').first();
     assert.equal(await savedDatRow.locator('label.check', {hasText: 'Trợ giảng'}).locator('input').isChecked(), false);
     assert.equal(await savedDatRow.locator('label.check', {hasText: 'Giáo viên'}).locator('input').isChecked(), true);
@@ -262,9 +262,9 @@ async function assertCleanGeometry(page, label) {
     await parentRow.getByRole('button', {name: 'Thêm học sinh', exact: true}).click();
     await page.waitForSelector('dialog#editor[open]', {timeout: 3000});
     const parentOptions = await page.locator('dialog#editor select[name="parentUid"] option').allTextContents();
-    assert.equal(parentOptions.some(t => /Quản trị viên|GV. Nguyễn Minh Anh|Lê Hoàng Nam|Trợ giảng thử/.test(t)), false, 'Staff accounts must not appear in parent selector');
+    assert.equal(parentOptions.some(t => /Quản trị viên|Giáo viên phụ trách|Nguyễn Minh Khôi|Trợ giảng thử/.test(t)), false, 'Staff accounts must not appear in parent selector');
     const studentOptions = await page.locator('dialog#editor select[name="studentUid"] option').allTextContents();
-    assert.equal(studentOptions.some(t => /Quản trị viên|GV. Nguyễn Minh Anh|Lê Hoàng Nam|Trợ giảng thử/.test(t)), false, 'Staff accounts must not appear in student selector');
+    assert.equal(studentOptions.some(t => /Quản trị viên|Giáo viên phụ trách|Nguyễn Minh Khôi|Trợ giảng thử/.test(t)), false, 'Staff accounts must not appear in student selector');
     assert.equal(studentOptions.some(t => t.includes('Học sinh thử')), false, 'Already linked child must be filtered out');
     await selectCustomOption(page, page.locator('dialog#editor select[name="studentUid"]'), 'qa-student-2');
     await page.locator('dialog#editor button[type="submit"]').click();

@@ -213,7 +213,7 @@ test('Register consent checkbox renders single column and gates #email-submit un
   let browser;
   try {
     browser = await chromium.launch({ headless: true });
-    for (const vp of [{ width: 1280, height: 640 }, { width: 1280, height: 720 }, { width: 1440, height: 900 }, { width: 390, height: 844 }]) {
+    for (const vp of [{ width: 1280, height: 640 }, { width: 1280, height: 720 }, { width: 1366, height: 768 }, { width: 1536, height: 750 }, { width: 1440, height: 900 }, { width: 390, height: 844 }]) {
       const context = await browser.newContext({ viewport: vp });
       const page = await context.newPage();
       const consoleErrors = [];
@@ -258,6 +258,7 @@ test('Register consent checkbox renders single column and gates #email-submit un
         const passInput = document.querySelector('#email-form input[name="password"]')?.getBoundingClientRect();
         const confirmInput = document.querySelector('#email-form input[name="confirm"]')?.getBoundingClientRect();
         const submit = document.getElementById('email-submit')?.getBoundingClientRect();
+        const footerRect = document.querySelector('#login .auth-footer-actions')?.getBoundingClientRect();
         const toggle = document.getElementById('toggle-register')?.getBoundingClientRect();
         const coverRect = coverImg?.getBoundingClientRect();
         const resetBtn = document.getElementById('reset-password')?.getBoundingClientRect();
@@ -269,7 +270,12 @@ test('Register consent checkbox renders single column and gates #email-submit un
           coverMarginRight: showcase && coverRect ? Math.round(showcase.right - coverRect.right) : 0,
           loginMarginLeft: wrapper && login ? Math.round(login.left - wrapper.left) : 0,
           loginMarginRight: wrapper && login ? Math.round(wrapper.right - login.right) : 0,
-          footerSameRow: Boolean(toggle && resetBtn && !document.getElementById('reset-password')?.hidden && Math.abs(toggle.top - resetBtn.top) <= 4),
+          footerToggleCenterOffset: footerRect && toggle
+            ? Math.abs((footerRect.left + footerRect.width / 2) - (toggle.left + toggle.width / 2))
+            : 999,
+          footerResetCenterOffset: footerRect && resetBtn && !document.getElementById('reset-password')?.hidden
+            ? Math.abs((footerRect.left + footerRect.width / 2) - (resetBtn.left + resetBtn.width / 2))
+            : 999,
           showcaseLeft: showcase ? Math.round(showcase.left) : -1,
           showcaseRight: showcase ? Math.round(showcase.right) : 0,
           showcaseW: showcase ? Math.round(showcase.width) : 0,
@@ -326,11 +332,13 @@ test('Register consent checkbox renders single column and gates #email-submit un
         assert.equal(toastCheck.overlaps, false, 'Status toast should not overlap login card on wide desktop');
       }
 
+      assert.ok(loginSizes.footerToggleCenterOffset <= 4, `Expected #toggle-register centered at ${vp.width}x${vp.height}, offset=${loginSizes.footerToggleCenterOffset}`);
+      assert.ok(loginSizes.footerResetCenterOffset <= 4, `Expected #reset-password centered at ${vp.width}x${vp.height}, offset=${loginSizes.footerResetCenterOffset}`);
+
       if (vp.width >= 1024) {
         assert.equal(loginSizes.coverLoaded, true, 'Left pane must load full 1200x630 cover image');
         assert.ok(loginSizes.coverMarginLeft >= 32 && loginSizes.coverMarginRight >= 32, `Cover needs side breathing room >= 32px: ${loginSizes.coverMarginLeft}/${loginSizes.coverMarginRight}`);
         assert.ok(loginSizes.loginMarginLeft >= 40 && loginSizes.loginMarginRight >= 40, `Auth form needs side breathing room >= 40px: ${loginSizes.loginMarginLeft}/${loginSizes.loginMarginRight}`);
-        assert.equal(loginSizes.footerSameRow, true, 'Login footer actions must remain on one line');
         assert.ok(loginSizes.showcaseLeft <= 1, `Cover pane must dock flush left: ${loginSizes.showcaseLeft}`);
         assert.ok(loginSizes.showcaseH >= vp.height - 1, `Cover pane must span viewport height: ${loginSizes.showcaseH} vs ${vp.height}`);
         assert.ok(Math.abs(loginSizes.wrapperRight - vp.width) <= 1, `Auth pane must dock flush right: ${loginSizes.wrapperRight} vs ${vp.width}`);
@@ -382,15 +390,22 @@ test('Register consent checkbox renders single column and gates #email-submit un
 
       const beforeCheck = await page.evaluate(() => {
         const label = document.getElementById('register-consent-label');
+        const termsLabel = document.getElementById('register-terms-label');
         const submit = document.getElementById('email-submit');
         const googleBtn = document.getElementById('google');
         const consent = document.querySelector('#email-form input[name="consent"]');
         const span = label?.querySelector('span:not(.field-error)');
+        const termsSpan = termsLabel?.querySelector('span:not(.field-error)');
         const cs = submit ? getComputedStyle(submit) : null;
         const toggleBtn = document.getElementById('toggle-register');
         const footer = document.querySelector('#login .auth-footer-actions');
         const toggleRect = toggleBtn?.getBoundingClientRect();
         const footerRect = footer?.getBoundingClientRect();
+        const countLines = (el) => {
+          if (!el) return 0;
+          const lh = parseFloat(getComputedStyle(el).lineHeight) || 18;
+          return Math.max(1, Math.round(el.getBoundingClientRect().height / lh));
+        };
         return {
           hasFieldErrorChild: Boolean(label?.querySelector('.field-error')),
           labelVisible: Boolean(label && !label.hidden),
@@ -402,6 +417,8 @@ test('Register consent checkbox renders single column and gates #email-submit un
           submitCursor: cs ? cs.cursor : '',
           spanWidth: span ? Math.round(span.getBoundingClientRect().width) : 0,
           labelWidth: label ? Math.round(label.getBoundingClientRect().width) : 0,
+          privacyLines: countLines(span),
+          termsLines: countLines(termsSpan),
           overflowX: document.documentElement.scrollWidth > document.documentElement.clientWidth,
           overflowYDesktop: document.documentElement.scrollHeight - window.innerHeight,
           footerCenterOffset: footerRect && toggleRect
@@ -419,6 +436,8 @@ test('Register consent checkbox renders single column and gates #email-submit un
       assert.ok(beforeCheck.submitOpacity < 0.6, `Expected dimmed opacity < 0.6, got ${beforeCheck.submitOpacity}`);
       assert.equal(beforeCheck.submitCursor, 'not-allowed');
       assert.ok(beforeCheck.spanWidth > beforeCheck.labelWidth * 0.65, `Expected single-column text width, got ${beforeCheck.spanWidth}/${beforeCheck.labelWidth}`);
+      assert.ok(beforeCheck.privacyLines <= 2, `Expected privacy consent <= 2 lines at ${vp.width}x${vp.height}, got ${beforeCheck.privacyLines}`);
+      assert.equal(beforeCheck.termsLines, 1, `Expected terms consent on 1 line at ${vp.width}x${vp.height}, got ${beforeCheck.termsLines}`);
       assert.equal(beforeCheck.overflowX, false);
       if (vp.width >= 1024) {
         assert.ok(beforeCheck.overflowYDesktop <= 0, `Expected register screen to fit without vertical scroll at ${vp.width}x${vp.height}, overflowY=${beforeCheck.overflowYDesktop}`);
@@ -434,6 +453,16 @@ test('Register consent checkbox renders single column and gates #email-submit un
       assert.equal(afterForcedSubmit.submitDisabled, true);
 
       await page.click('#register-consent-label input[name="consent"]');
+      const afterOnlyPrivacy = await page.evaluate(() => ({
+        submitDisabled: Boolean(document.getElementById('email-submit')?.disabled),
+        googleDisabled: Boolean(document.getElementById('google')?.disabled),
+        termsVisible: Boolean(document.getElementById('register-terms-label') && !document.getElementById('register-terms-label').hidden)
+      }));
+      assert.equal(afterOnlyPrivacy.termsVisible, true);
+      assert.equal(afterOnlyPrivacy.submitDisabled, true, 'Checking only privacy consent without Terms of Use must keep submit disabled');
+      assert.equal(afterOnlyPrivacy.googleDisabled, true, 'Checking only privacy consent without Terms of Use must keep Google register disabled');
+
+      await page.click('#register-terms-label input[name="consentTerms"]');
       const afterCheck = await page.evaluate(() => {
         const submit = document.getElementById('email-submit');
         const googleBtn = document.getElementById('google');
@@ -448,6 +477,11 @@ test('Register consent checkbox renders single column and gates #email-submit un
       assert.equal(afterCheck.googleDisabled, false);
       assert.equal(afterCheck.submitOpacity, 1);
 
+      await page.click('#register-terms-label input[name="consentTerms"]');
+      const afterUncheckTerms = await page.evaluate(() => Boolean(document.getElementById('email-submit')?.disabled && document.getElementById('google')?.disabled));
+      assert.equal(afterUncheckTerms, true);
+
+      await page.click('#register-terms-label input[name="consentTerms"]');
       await page.click('#register-consent-label input[name="consent"]');
       const afterUncheck = await page.evaluate(() => Boolean(document.getElementById('email-submit')?.disabled && document.getElementById('google')?.disabled));
       assert.equal(afterUncheck, true);

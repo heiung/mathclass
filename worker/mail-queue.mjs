@@ -52,14 +52,22 @@ export async function deliverNotification(db,env,id){
     if(reqRow?.class_id)renderFields.class_id=reqRow.class_id;
    }catch{}
   }
-  const mail=templates.renderNotification(row.template,renderFields),timestamp=Date.now(),nonce=randomBytes(16).toString('hex');
-  const payload=JSON.stringify({email:row.recipient,eventId:row.id,...mail});
-  const signature=createHmac('sha256',env.MAIL_SECRET).update([timestamp,nonce,payload].join('\n')).digest('hex');
-  stage='transport';
-  const response=await fetch(env.MAIL_ENDPOINT,{method:'POST',headers:{'content-type':'application/json; charset=utf-8'},body:JSON.stringify({kind:'notification',timestamp,nonce,payload,signature}).replace(/[\u007f-\uffff]/g,c=>'\\u'+c.charCodeAt(0).toString(16).padStart(4,'0')),signal:AbortSignal.timeout(25000)});
-  httpStatus=response.status;stage='response';
-  if(!response.ok)throw Error('delivery failed');
-  const result=await response.json();stage='acceptance';
+  const mail=templates.renderNotification(row.template,renderFields);
+  const sendMailPayload=async candidate=>{
+   const timestamp=Date.now(),nonce=randomBytes(16).toString('hex');
+   const payload=JSON.stringify({email:row.recipient,eventId:row.id,...candidate});
+   const signature=createHmac('sha256',env.MAIL_SECRET).update([timestamp,nonce,payload].join('\n')).digest('hex');
+   stage='transport';
+   const response=await fetch(env.MAIL_ENDPOINT,{method:'POST',headers:{'content-type':'application/json; charset=utf-8'},body:JSON.stringify({kind:'notification',timestamp,nonce,payload,signature}).replace(/[\u007f-\uffff]/g,c=>'\\u'+c.charCodeAt(0).toString(16).padStart(4,'0')),signal:AbortSignal.timeout(25000)});
+   httpStatus=response.status;stage='response';
+   if(!response.ok)throw Error('delivery failed');
+   const res=await response.json();stage='acceptance';
+   return res;
+  };
+  let result=await sendMailPayload(mail);
+  if(result.ok!==true&&result.reason==='invalid_notification'&&/^\[Trung tâm bồi dưỡng Toán\]/.test(mail.subject)){
+   result=await sendMailPayload({...mail,subject:mail.subject.replace(/^\[Trung tâm bồi dưỡng Toán\]/,'[Trung tâm bồi dưỡng Toán]')});
+  }
   if(result.ok!==true){rejection=['invalid_envelope','invalid_signature','invalid_notification','delivery_exception','busy'].includes(result.reason)?result.reason:'unspecified';throw Error('delivery failed');}
   stage='record';
   const scrubbedPayload=row.template==='lesson_reminder'&&row.payload?.schedule_revision!==undefined?{schedule_revision:row.payload.schedule_revision}:{};

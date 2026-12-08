@@ -6,7 +6,7 @@ import {build} from 'esbuild';
 
 const root = process.cwd();
 const buildCurrent = () => build({
-  stdin: {contents: `import * as rooms from './src/features/practice/practice-rooms.mjs'; window.rooms = rooms;`, resolveDir: root},
+  stdin: {contents: `import * as rooms from './client/practice-rooms.mjs'; window.rooms = rooms;`, resolveDir: root},
   bundle: true, format: 'esm', write: false
 });
 let bundle = await buildCurrent();
@@ -33,7 +33,7 @@ function questions(type) {
     options:['Hàm số đồng biến trên khoảng đã cho','Giá trị nhỏ nhất bằng 0','Hàm số luôn nhận giá trị âm','Không có đáp án phù hợp'],
     statements:['Giá trị của hàm số tại điểm x = 1 bằng 0.','Đồ thị hàm số có trục đối xứng x = 1.','Hàm số đồng biến trên toàn bộ tập số thực.','Giá trị nhỏ nhất của hàm số là một số dương.'],
     blankCount:2, cards:['Đồng biến','Nghịch biến','Không đổi'],
-    ...(stress&&i===0?{prompt:stressPrompt,media:[{id:'qa-image',path:'/practice-covers/tsa.webp',width:1800}]}:{}),
+    ...(stress&&i===0?{prompt:stressPrompt,media:[{id:'qa-image',path:'/practice-covers/tsa.png',width:1800}]}:{}),
     ...(type!=='thptqg'?{passageContent:passage, passageId:'qa-passage', clusterId:'qa-cluster'}:{})
   }));
 }

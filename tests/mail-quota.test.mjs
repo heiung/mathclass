@@ -45,7 +45,7 @@ test('queued class notices deliver complete text and attachment details through 
  add('notice-email');
  Object.assign(rows.get('notice-email'), {template:'class_notice', payload:{
   student_name:'Minh', class_name:'Lớp 6A', class_id:'class-6a', notice_title:'Thông báo kiểm thử',
-  notice_body:'Nội dung tiếng Việt '.repeat(500), sender_name:'GV. Nguyễn Minh Anh', posted_at:'20:00 16/11/2026',
+  notice_body:'Nội dung tiếng Việt '.repeat(500), sender_name:'Giáo viên phụ trách', posted_at:'20:00 16/11/2026',
   attachments:[{name:'Ảnh lớp.png',type:'image/png'},{name:'Video.mp4',type:'video/mp4'}]
  }});
  const values={MC_MAIL_SECRET:env.MAIL_SECRET},sent=[];

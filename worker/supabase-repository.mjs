@@ -3,7 +3,7 @@ import {data,demand,classCanRead} from './policy.mjs';
 import {sortClasses} from '../shared/classroom.mjs';
 import {encodeLegacySubmissionFeedback,isMissingSubmissionColumnError} from '../shared/submission-metadata.mjs';
 const valid = uid=>typeof uid==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(uid);
-export const ACTOR_CACHE_MAX_ENTRIES = 2000;
+export const ACTOR_CACHE_MAX_ENTRIES = 5000;
 export const ACTOR_CACHE_TTL_MS = 15_000;
 const actorCache = new Map();
 const inFlightActors = new Map();
@@ -53,8 +53,7 @@ export function createSupabaseRepository(
     cache = false,
     cacheMaxEntries = ACTOR_CACHE_MAX_ENTRIES,
     cacheTtlMs = ACTOR_CACHE_TTL_MS,
-    clock = Date.now,
-    adminEmail = ''
+    clock = Date.now
   } = {}
 ){
  if (!Number.isSafeInteger(cacheMaxEntries) || cacheMaxEntries < 1 || !Number.isSafeInteger(cacheTtlMs) || cacheTtlMs < 1 || typeof clock !== 'function') {
@@ -62,8 +61,7 @@ export function createSupabaseRepository(
  }
  return {
  async ensureAccount(user){
-  demand(valid(user.uid),400);const targetAdmin=String(adminEmail||'admin@example.com').trim().toLowerCase();
-  const admin=Boolean(targetAdmin)&&user.email.toLowerCase()===targetAdmin;
+  demand(valid(user.uid),400);const admin=user.email.toLowerCase()==='admin@example.com';
   data(await db.from('mc_accounts').upsert({uid:user.uid,email:user.email,display_name:(user.name||user.email).slice(0,160),status:admin?'active':'pending',roles:admin?['admin','teacher','assistant','parent','student']:[]},{onConflict:'uid',ignoreDuplicates:true}));
  },
  async hasExistingAccount(uid){

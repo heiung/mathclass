@@ -15,6 +15,12 @@ import {
   computeForumStats,
   normalizeForumSessionNumber
 } from '../../shared/forum-metadata.mjs';
+import {
+  DATA_RIGHTS_STATUS_LABELS,
+  formatRequestCode,
+  getDataRightsTypeSpec,
+  validateDataRightsInput
+} from '../../shared/data-rights.mjs';
 
 export const DEMO_STATE_KEY = 'mc_demo_state_v1';
 export const DEMO_SESSION_KEY = 'mc_demo_session_v1';
@@ -741,7 +747,31 @@ export function createInitialDemoState(nowMs = Date.now()) {
     practiceAttempts: {},
     enrollments,
     classExams: [],
-    questionBank: []
+    questionBank: [],
+    dataRequests: [
+      {
+        id: 'dr_demo0001',
+        requestCode: formatRequestCode('dr_demo0001'),
+        uid: 'demo-student-1',
+        requesterName: 'Trần Gia Bảo',
+        requesterEmail: 'giabao@example.com',
+        requesterRole: 'Học sinh',
+        studentCode: 'MC001',
+        requestType: 'profile_correction',
+        typeLabel: getDataRightsTypeSpec('profile_correction').label,
+        shortTypeLabel: getDataRightsTypeSpec('profile_correction').shortLabel,
+        slaDays: 10,
+        slaLabel: '10 ngày',
+        details: 'Cập nhật lại số điện thoại liên hệ của phụ huynh trong hồ sơ lớp 12A1.',
+        status: 'pending',
+        statusLabel: DATA_RIGHTS_STATUS_LABELS.pending,
+        adminNote: '',
+        resolvedBy: null,
+        createdAt: nowMs - 86400000,
+        updatedAt: nowMs - 86400000,
+        resolvedAt: null
+      }
+    ]
   };
 }
 
@@ -1878,6 +1908,234 @@ export function createDemoStore({ storage = null, now = () => Date.now() } = {})
       }
       return jsonReply({ ok: true });
     }
+    if (pathname === '/api/profile/export') {
+      if (method !== 'GET') return jsonReply({ error: 'Method not allowed' }, 405);
+      const user = getActiveUserRecord() || state.users[0];
+      const uid = user.uid;
+      const classById = new Map(state.classes.map(c => [c.id, c]));
+      const myMemberships = state.memberships
+        .filter(m => m.uid === uid)
+        .map(m => {
+          const cls = classById.get(m.class_id);
+          return {
+            classId: m.class_id,
+            className: cls?.name || m.class_id,
+            schoolYearId: cls?.school_year_id || null,
+            memberRole: m.member_role,
+            status: m.status || 'active'
+          };
+        });
+      const linkedStudents = state.parentLinks
+        .filter(l => l.parent_uid === uid)
+        .map(l => {
+          const kid = state.users.find(x => x.uid === l.student_uid);
+          return {
+            studentUid: l.student_uid,
+            displayName: kid?.display_name || '',
+            studentCode: kid?.student_code || null,
+            status: l.status || 'active'
+          };
+        });
+      const linkedParents = state.parentLinks
+        .filter(l => l.student_uid === uid)
+        .map(l => {
+          const p = state.users.find(x => x.uid === l.parent_uid);
+          return {
+            parentUid: l.parent_uid,
+            displayName: p?.display_name || '',
+            email: p?.email || '',
+            contactPhone: p?.contact_phone || '',
+            status: l.status || 'active'
+          };
+        });
+      const myDataReqs = (state.dataRequests || []).filter(r => r.uid === uid);
+      return jsonReply({
+        schema: 'mc.personal-data-export.v1',
+        exportedAt: new Date(nowTs).toISOString(),
+        system: 'Trung tâm bồi dưỡng Toán',
+        legalBasis: 'Luật Bảo vệ dữ liệu cá nhân số 91/2025/QH15 & Nghị định số 356/2025/NĐ-CP',
+        policyVersion: '1.2',
+        account: {
+          uid,
+          displayName: user.display_name || '',
+          email: user.email || '',
+          contactPhone: user.contact_phone || '',
+          studentCode: user.student_code || null,
+          status: user.status || 'active',
+          roles: Array.isArray(user.roles) ? user.roles : [],
+          createdAt: state.createdAt || nowTs
+        },
+        enrollmentProfile: null,
+        consentHistory: [
+          {
+            event: 'account_consent',
+            policyVersion: '1.2',
+            consentedAt: new Date(state.createdAt || nowTs).toISOString()
+          }
+        ],
+        classMemberships: myMemberships,
+        familyLinks: { linkedStudents, linkedParents },
+        attendanceRecords: (state.attendanceRows || [])
+          .filter(a => a.student_uid === uid)
+          .map(a => ({
+            classId: a.class_id,
+            className: classById.get(a.class_id)?.name || a.class_id,
+            lessonDate: a.lesson_date,
+            status: a.status,
+            note: a.note || '',
+            updatedAt: a.updated_at || null
+          })),
+        homeworkReviews: (state.assignmentReviews || [])
+          .filter(r => r.student_uid === uid)
+          .map(r => ({
+            assignmentId: r.assignment_id,
+            classId: r.class_id || null,
+            className: r.class_id ? (classById.get(r.class_id)?.name || r.class_id) : null,
+            status: r.completion_status,
+            note: r.note || '',
+            updatedAt: r.updated_at || null
+          })),
+        practiceAttempts: (state.practiceHistory || [])
+          .filter(p => p.uid === uid || !p.uid)
+          .map(p => ({
+            id: p.id,
+            examId: p.exam_id || p.examId,
+            submittedAt: p.submitted_at || p.submittedAt || null,
+            score: p.score,
+            maxScore: p.max_score ?? p.maxScore ?? 10,
+            fullscreenExitCount: 0,
+            submissionReason: 'manual'
+          })),
+        forumActivity: {
+          posts: (state.forumPosts || [])
+            .filter(p => p.author_uid === uid)
+            .map(p => ({
+              id: p.id,
+              classId: p.class_id,
+              className: classById.get(p.class_id)?.name || p.class_id,
+              title: p.title,
+              body: p.body,
+              fileName: null,
+              createdAt: p.created_at || null
+            })),
+          comments: Object.values(state.forumComments || {}).flat()
+            .filter(c => c && c.author_uid === uid)
+            .map(c => ({
+              id: c.id,
+              postId: c.post_id,
+              body: c.body,
+              fileName: null,
+              createdAt: c.created_at || null
+            }))
+        },
+        dataRightsRequests: myDataReqs
+      });
+    }
+
+    if (pathname === '/api/profile/data-requests') {
+      const user = getActiveUserRecord() || state.users[0];
+      if (!Array.isArray(state.dataRequests)) state.dataRequests = [];
+      if (method === 'GET') {
+        const items = state.dataRequests
+          .filter(r => r.uid === user.uid)
+          .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+        return jsonReply({ items });
+      }
+      if (method !== 'POST') return jsonReply({ error: 'Method not allowed' }, 405);
+      if (reqBody?.action === 'cancel') {
+        const target = state.dataRequests.find(r => r.id === reqBody.requestId && r.uid === user.uid);
+        if (!target) return jsonReply({ error: 'Không tìm thấy phiếu yêu cầu.' }, 404);
+        if (target.status !== 'pending') return jsonReply({ error: 'Chỉ có thể hủy phiếu đang ở trạng thái chờ xử lý.' }, 409);
+        target.status = 'cancelled';
+        target.statusLabel = DATA_RIGHTS_STATUS_LABELS.cancelled;
+        target.updatedAt = nowTs;
+        target.resolvedAt = nowTs;
+        saveState(state);
+        return jsonReply({ ok: true, item: target });
+      }
+      const isAdminAcc = Array.isArray(user.roles) && user.roles.includes('admin');
+      const validation = validateDataRightsInput({
+        requestType: reqBody?.requestType,
+        details: reqBody?.details,
+        confirmImpact: reqBody?.confirmImpact === true,
+        isAdminAccount: isAdminAcc
+      });
+      if (!validation.valid) return jsonReply({ error: validation.error }, 400);
+      const dup = state.dataRequests.find(
+        r => r.uid === user.uid && r.status === 'pending' && r.requestType === validation.requestType
+      );
+      if (dup) {
+        return jsonReply(
+          { error: `Bạn đang có phiếu ${dup.requestCode} cùng loại đang chờ Ban Quản trị xử lý.` },
+          409
+        );
+      }
+      const id = `dr_${nowTs.toString(36)}${Math.floor(Math.random() * 1000).toString(36)}`;
+      const roleLabels = { admin: 'Quản trị viên', teacher: 'Giáo viên', assistant: 'Trợ giảng', student: 'Học sinh', parent: 'Phụ huynh' };
+      const record = {
+        id,
+        requestCode: formatRequestCode(id),
+        uid: user.uid,
+        requesterName: user.display_name || 'Thành viên',
+        requesterEmail: user.email || '',
+        requesterRole: (user.roles || []).map(r => roleLabels[r] || r).join(', ') || 'Thành viên',
+        studentCode: user.student_code || null,
+        requestType: validation.requestType,
+        typeLabel: validation.spec.label,
+        shortTypeLabel: validation.spec.shortLabel,
+        slaDays: validation.spec.slaDays,
+        slaLabel: validation.spec.slaLabel,
+        details: validation.details,
+        status: 'pending',
+        statusLabel: DATA_RIGHTS_STATUS_LABELS.pending,
+        adminNote: '',
+        resolvedBy: null,
+        createdAt: nowTs,
+        updatedAt: nowTs,
+        resolvedAt: null
+      };
+      state.dataRequests.unshift(record);
+      saveState(state);
+      return jsonReply({ ok: true, item: record, notifications: { userNotified: false, adminNotified: false } }, 201);
+    }
+
+    if (pathname === '/api/admin/data-requests') {
+      const user = getActiveUserRecord() || state.users[0];
+      if (!Array.isArray(user.roles) || !user.roles.includes('admin')) {
+        return jsonReply({ error: 'Chỉ quản trị viên mới có quyền truy cập mục này.' }, 403);
+      }
+      if (!Array.isArray(state.dataRequests)) state.dataRequests = [];
+      if (method === 'GET') {
+        const items = [...state.dataRequests].sort((a, b) => {
+          if (a.status === 'pending' && b.status !== 'pending') return -1;
+          if (a.status !== 'pending' && b.status === 'pending') return 1;
+          return (b.createdAt || 0) - (a.createdAt || 0);
+        });
+        return jsonReply({ items });
+      }
+      if (method !== 'POST') return jsonReply({ error: 'Method not allowed' }, 405);
+      const decision = String(reqBody?.decision || '').trim();
+      if (!['approve', 'reject'].includes(decision)) {
+        return jsonReply({ error: 'Quyết định xử lý không hợp lệ.' }, 400);
+      }
+      const adminNote = String(reqBody?.adminNote ?? '').trim().slice(0, 2000);
+      if (decision === 'reject' && adminNote.length < 5) {
+        return jsonReply({ error: 'Vui lòng nhập lý do từ chối hoặc yêu cầu bổ sung (tối thiểu 5 ký tự).' }, 400);
+      }
+      const target = state.dataRequests.find(r => r.id === reqBody?.requestId);
+      if (!target) return jsonReply({ error: 'Không tìm thấy phiếu yêu cầu.' }, 404);
+      if (target.status !== 'pending') return jsonReply({ error: 'Phiếu yêu cầu này đã được xử lý trước đó.' }, 409);
+      const nextStatus = decision === 'approve' ? 'approved' : 'rejected';
+      target.status = nextStatus;
+      target.statusLabel = DATA_RIGHTS_STATUS_LABELS[nextStatus];
+      target.adminNote = adminNote || (decision === 'approve' ? 'Ban Quản trị đã hoàn tất xử lý yêu cầu trong phiên bản Demo.' : '');
+      target.resolvedBy = user.uid;
+      target.updatedAt = nowTs;
+      target.resolvedAt = nowTs;
+      saveState(state);
+      return jsonReply({ ok: true, item: target, execution: null, userNotified: false });
+    }
+
     if (pathname === '/api/admin/operations/dashboard') {
       return jsonReply({
         generatedAt: nowTs,

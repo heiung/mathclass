@@ -4,7 +4,7 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 export const youtubeScope = 'https://www.googleapis.com/auth/youtube';
 export const authScopes = [youtubeScope, 'openid', 'email'];
 export const redirectUri = 'http://127.0.0.1:48422/callback';
-export const officialEmail = process.env.ADMIN_EMAIL || 'admin@example.com';
+export const officialEmail = 'admin@example.com';
 
 export class ConnectError extends Error {
   constructor(code) {
@@ -28,7 +28,7 @@ export function validateClient(rawFile) {
   if (
     !client ||
     typeof client.client_id !== 'string' ||
-    !/^\d+-[a-z0-9]+\.apps\.googleusercontent\.com$/.test(client.client_id) ||
+    !/^000000000000-[a-z0-9]+\.apps\.googleusercontent\.com$/.test(client.client_id) ||
     !validSecret(client.client_secret)
   ) {
     throw new ConnectError('invalid_client');
@@ -40,7 +40,7 @@ export function validateClient(rawFile) {
 }
 
 export function createAuthorization({ clientId, random = randomBytes }) {
-  if (typeof clientId !== 'string' || !/^\d+-[a-z0-9]+\.apps\.googleusercontent\.com$/.test(clientId)) {
+  if (typeof clientId !== 'string' || !/^000000000000-[a-z0-9]+\.apps\.googleusercontent\.com$/.test(clientId)) {
     throw new ConnectError('invalid_client');
   }
   const state = base64url(random(32));

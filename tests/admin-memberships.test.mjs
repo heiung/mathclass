@@ -39,15 +39,15 @@ const archivedClasses = [
 ];
 
 const users = [
-  { uid: 'u-admin', display_name: 'Quản trị viên', email: 'admin@example.test', status: 'active', roles: ['admin', 'assistant'] },
-  { uid: 'u-dual-teacher', display_name: 'Lê Hoàng Nam', email: 'trogiang@example.test', status: 'active', roles: ['teacher', 'assistant'] },
-  { uid: 'u-asst-full', display_name: 'Trợ giảng An', email: 'an@example.test', status: 'active', roles: ['assistant'] },
-  { uid: 'u-asst-custom', display_name: 'Trợ giảng Bình', email: 'binh@example.test', status: 'active', roles: ['assistant'] },
-  { uid: 'u-disabled-staff', display_name: 'Nhân sự đã khóa', email: 'locked@example.test', status: 'disabled', roles: ['assistant'] },
-  { uid: 'u-stu-1', display_name: 'Nguyễn Minh Quân', email: 'quan@example.test', status: 'active', roles: ['student'], student_code: '2026001' },
-  { uid: 'u-stu-2', display_name: 'Trần Bảo An', email: 'baoan@example.test', status: 'active', roles: ['student'], student_code: '2026002' },
-  { uid: 'u-stu-removed-role', display_name: 'Học sinh gỡ quyền', email: 'removed@example.test', status: 'active', roles: [] },
-  { uid: 'u-parent-1', display_name: 'Nguyễn Văn Hùng', email: 'hung@example.test', status: 'active', roles: ['parent'] }
+  { uid: 'u-admin', display_name: 'Quản trị viên', email: 'admin@mc.test', status: 'active', roles: ['admin', 'assistant'] },
+  { uid: 'u-dual-teacher', display_name: 'Nguyễn Minh Khôi', email: 'hocvien.mau@example.com', status: 'active', roles: ['teacher', 'assistant'] },
+  { uid: 'u-asst-full', display_name: 'Trợ giảng An', email: 'an@mc.test', status: 'active', roles: ['assistant'] },
+  { uid: 'u-asst-custom', display_name: 'Trợ giảng Bình', email: 'binh@mc.test', status: 'active', roles: ['assistant'] },
+  { uid: 'u-disabled-staff', display_name: 'Nhân sự đã khóa', email: 'locked@mc.test', status: 'disabled', roles: ['assistant'] },
+  { uid: 'u-stu-1', display_name: 'Nguyễn Minh Quân', email: 'quan@mc.test', status: 'active', roles: ['student'], student_code: '2026001' },
+  { uid: 'u-stu-2', display_name: 'Trần Bảo An', email: 'baoan@mc.test', status: 'active', roles: ['student'], student_code: '2026002' },
+  { uid: 'u-stu-removed-role', display_name: 'Học sinh gỡ quyền', email: 'removed@mc.test', status: 'active', roles: [] },
+  { uid: 'u-parent-1', display_name: 'Nguyễn Văn Hùng', email: 'hung@mc.test', status: 'active', roles: ['parent'] }
 ];
 
 const memberships = [

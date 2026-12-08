@@ -34,7 +34,7 @@ function createAuthFlow({ verifyIdentity, otp, sessions, onVerified = async () =
       return { authenticated: true, token: created.token, expiresAt: created.expiresAt };
     }
     if (await requireConsent(user, options)) {
-      return { requiresConsent: true, email: user.email, policyVersion: options?.policyVersion || '1.1' };
+      return { requiresConsent: true, email: user.email, policyVersion: options?.policyVersion || '1.2' };
     }
     return otp.issue({ uid: user.uid, email: user.email });
   }

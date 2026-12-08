@@ -22,9 +22,9 @@ import { business } from '../worker/business.mjs';
 
 test('formatUserInitials handles multi-space Vietnamese names and single-word names cleanly', () => {
   assert.equal(formatUserInitials('Nguyễn Minh Quân'), 'MQ');
-  assert.equal(formatUserInitials('  Trần   Thị   Hoa  '), 'TH');
+  assert.equal(formatUserInitials('  Trần   Thị   Lan  '), 'TL');
   assert.equal(formatUserInitials('Quản trị viên (Admin)'), 'VA');
-  assert.equal(formatUserInitials('Linh'), 'LI');
+  assert.equal(formatUserInitials('Lan'), 'LA');
   assert.equal(formatUserInitials('   '), 'LT');
   assert.equal(formatUserInitials('', 'HS'), 'HS');
 });
@@ -32,7 +32,7 @@ test('formatUserInitials handles multi-space Vietnamese names and single-word na
 test('validateDisplayName and validateContactPhone enforce clean validation rules', () => {
   assert.equal(validateDisplayName('   ').valid, false);
   assert.equal(validateDisplayName('a'.repeat(161)).valid, false);
-  assert.deepEqual(validateDisplayName('  GV. Nguyễn Minh Anh  '), { valid: true, value: 'GV. Nguyễn Minh Anh', error: '' });
+  assert.deepEqual(validateDisplayName('  Giáo viên phụ trách  '), { valid: true, value: 'Giáo viên phụ trách', error: '' });
 
   assert.deepEqual(validateContactPhone(''), { valid: true, value: '', error: '' });
   assert.deepEqual(validateContactPhone(' 0912 345 678 '), { valid: true, value: '0912 345 678', error: '' });
@@ -143,7 +143,7 @@ test('support mailto and copy bundle encode structured account metadata', () => 
     uid: 'uid-123',
     roleLabel: 'Học sinh'
   });
-  assert.ok(href.startsWith('mailto:admin@example.com?'));
+  assert.ok(href.startsWith('mailto:lienhe@example.com?'));
   assert.ok(decodeURIComponent(href).includes('MC010'));
   assert.ok(decodeURIComponent(href).includes('uid-123'));
 

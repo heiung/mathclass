@@ -51,7 +51,7 @@ async function roleContext(browser, actor, viewport) {
   const context = await browser.newContext({viewport, hasTouch: viewport.width <= 768, reducedMotion: 'reduce', serviceWorkers: 'block'});
   await context.addInitScript(({origin, uid}) => {
     if (location.origin !== origin) return;
-    sessionStorage.setItem('example.test.roleAuditUid', uid);
+    sessionStorage.setItem('mc.test.roleAuditUid', uid);
     localStorage.setItem('mc.auth.v1', JSON.stringify({uid, session: {token: 'q'.repeat(43), expiresAt: Date.now() + 3_600_000}}));
   }, {origin, uid: actor.uid});
   await context.route('**/*', async route => {

@@ -10,7 +10,7 @@ import {
   officialEmail
 } from '../scripts/youtube-connect-core.mjs';
 
-const clientId = '123456789012-example123.apps.googleusercontent.com';
+const clientId = '000000000000-example123.apps.googleusercontent.com';
 const clientSecret = 'fake-secret';
 
 test('YouTube setup requests youtube scope with PKCE, state, and official account hint', () => {
@@ -32,7 +32,7 @@ test('YouTube setup requests youtube scope with PKCE, state, and official accoun
     validateClient({ web: { client_id: clientId, client_secret: clientSecret, redirect_uris: ['https://evil.example'] } })
   );
   assert.throws(() =>
-    validateClient({ web: { client_id: 'invalid-client-id', client_secret: clientSecret, redirect_uris: [redirectUri] } })
+    validateClient({ web: { client_id: '999-example123.apps.googleusercontent.com', client_secret: clientSecret, redirect_uris: [redirectUri] } })
   );
 });
 

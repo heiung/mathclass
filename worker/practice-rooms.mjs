@@ -1,5 +1,5 @@
 // Copyright (c) 2026 HeiuNG. All Rights Reserved.
-// Hệ thống Phòng luyện & Quản lý ngân hàng đề THPTQG · HSA · TSA cho Trung tâm bồi dưỡng Toán
+// Hệ thống Phòng luyện & Quản lý ngân hàng đề THPTQG · HSA · TSA cho Trung tâm bồi dưỡng Toán (MC)
 import { randomUUID } from 'node:crypto';
 import { ApiError, data, demand, id, isAdmin, staffCan, string } from './policy.mjs';
 import { json, readJson } from './http.mjs';
@@ -30,6 +30,135 @@ import {
 } from './questions.mjs';
 import { classGrade, sortClasses } from '../shared/classroom.mjs';
 import practiceEngine from '../src/features/practice/practice-engine.js';
+import { saveAttemptDraftFastD1 } from './d1-practice-store.mjs';
+import { ensureSupabaseAttemptStub, scheduleCompactAttemptSync } from './d1-supabase-sync.mjs';
+
+const PRACTICE_META_CACHE_TTL_MS = 45_000;
+const GRADE_HISTORY_CACHE_TTL_MS = 60_000;
+const GRADE_HISTORY_CACHE_MAX = 5000;
+const EXAM_CACHE_MAX = 200;
+
+let catalogCache = null; // { expiresAt, allClasses, schoolYears }
+let inFlightCatalog = null;
+const examRowCache = new Map();
+const inFlightExamRow = new Map();
+const examSharesCache = new Map();
+const inFlightExamShares = new Map();
+const gradeHistoryCache = new Map();
+const inFlightGradeHistory = new Map();
+let practiceMetaVersion = 0;
+
+export function invalidatePracticeMetadataCache(examId = null) {
+  practiceMetaVersion++;
+  if (examId) {
+    examRowCache.delete(examId);
+    examSharesCache.clear();
+  } else {
+    catalogCache = null;
+    examRowCache.clear();
+    examSharesCache.clear();
+    gradeHistoryCache.clear();
+  }
+}
+
+function pruneMapByTtl(map, now, maxEntries) {
+  for (const [k, v] of map.entries()) {
+    if (!v || v.expiresAt <= now) map.delete(k);
+  }
+  while (map.size >= maxEntries) {
+    const oldest = map.keys().next().value;
+    if (oldest === undefined) break;
+    map.delete(oldest);
+  }
+}
+
+async function loadCatalogData(db, { cache = false } = {}) {
+  const now = Date.now();
+  if (cache && catalogCache && catalogCache.expiresAt > now) {
+    return { allClasses: catalogCache.allClasses, schoolYears: catalogCache.schoolYears };
+  }
+  if (cache && inFlightCatalog) return inFlightCatalog;
+  const startVer = practiceMetaVersion;
+  const run = (async () => {
+    const [classesRes, yearsRes] = await Promise.all([
+      db.from('mc_classes').select('*').limit(300),
+      db.from('mc_school_years').select('*').order('starts_on', { ascending: false }).limit(50)
+    ]);
+    const val = {
+      allClasses: data(classesRes) || [],
+      schoolYears: data(yearsRes) || []
+    };
+    if (cache && practiceMetaVersion === startVer) {
+      catalogCache = { ...val, expiresAt: Date.now() + PRACTICE_META_CACHE_TTL_MS };
+    }
+    return val;
+  })();
+  if (!cache) return run;
+  const tracked = run.finally(() => {
+    if (inFlightCatalog === tracked) inFlightCatalog = null;
+  });
+  inFlightCatalog = tracked;
+  return tracked;
+}
+
+async function loadExamRowCached(db, examId, { cache = false } = {}) {
+  const now = Date.now();
+  if (cache) {
+    const hit = examRowCache.get(examId);
+    if (hit && hit.expiresAt > now) {
+      return hit.value ? { ...hit.value } : null;
+    }
+    if (hit) examRowCache.delete(examId);
+    const pending = inFlightExamRow.get(examId);
+    if (pending) return pending.then(v => (v ? { ...v } : null));
+  }
+  const startVer = practiceMetaVersion;
+  const run = (async () => {
+    const raw = normalizeExamRow(data(await db.from('mc_exams').select('*').eq('id', examId).maybeSingle()));
+    if (cache && practiceMetaVersion === startVer && raw) {
+      pruneMapByTtl(examRowCache, Date.now(), EXAM_CACHE_MAX);
+      examRowCache.set(examId, { value: raw, expiresAt: Date.now() + PRACTICE_META_CACHE_TTL_MS });
+    }
+    return raw ? { ...raw } : null;
+  })();
+  if (!cache) return run;
+  const tracked = run.finally(() => {
+    if (inFlightExamRow.get(examId) === tracked) inFlightExamRow.delete(examId);
+  });
+  inFlightExamRow.set(examId, tracked);
+  return tracked.then(v => (v ? { ...v } : null));
+}
+
+async function loadGradeHistoryRows(db, uid, { cache = false } = {}) {
+  const now = Date.now();
+  if (cache) {
+    const hit = gradeHistoryCache.get(uid);
+    if (hit && hit.expiresAt > now) return hit.value;
+    if (hit) gradeHistoryCache.delete(uid);
+    const pending = inFlightGradeHistory.get(uid);
+    if (pending) return pending;
+  }
+  const startVer = practiceMetaVersion;
+  const run = (async () => {
+    const histRes = await db
+      .from('mc_student_grade_history')
+      .select('*')
+      .eq('uid', uid)
+      .order('grade', { ascending: true });
+    const rows = isMissingSchemaError(histRes?.error) ? [] : (data(histRes) || []);
+    if (cache && practiceMetaVersion === startVer) {
+      pruneMapByTtl(gradeHistoryCache, Date.now(), GRADE_HISTORY_CACHE_MAX);
+      gradeHistoryCache.set(uid, { value: rows, expiresAt: Date.now() + GRADE_HISTORY_CACHE_TTL_MS });
+    }
+    return rows;
+  })();
+  if (!cache) return run;
+  const tracked = run.finally(() => {
+    if (inFlightGradeHistory.get(uid) === tracked) inFlightGradeHistory.delete(uid);
+  });
+  inFlightGradeHistory.set(uid, tracked);
+  return tracked;
+}
 
 const { scoreQuestion, roundScore } = practiceEngine;
 
@@ -45,6 +174,56 @@ export const PROCTOR_EVENT_TYPES = [
   'fullscreen_unsupported_fallback'
 ];
 export const SUBMISSION_REASONS = ['manual', 'time_expired', 'fullscreen_violation_limit'];
+export const REPORT_CATEGORIES = [
+  'wrong_answer',
+  'solution_error',
+  'content_error',
+  'media_error',
+  'duplicate_question',
+  'other'
+];
+export const REPORT_CATEGORY_LABELS = {
+  content_error: 'Đề sai / lỗi công thức',
+  wrong_answer: 'Sai đáp án',
+  media_error: 'Thiếu / lỗi hình ảnh',
+  solution_error: 'Lỗi lời giải',
+  duplicate_question: 'Trùng lặp câu hỏi',
+  other: 'Khác'
+};
+const DEFAULT_REPORT_NOTE_BY_CATEGORY = {
+  content_error: 'Phản ánh: Đề bài sai hoặc lỗi hiển thị công thức.',
+  wrong_answer: 'Phản ánh: Sai đáp án đúng của câu hỏi.',
+  media_error: 'Phản ánh: Hình minh họa bị thiếu hoặc hiển thị lỗi.',
+  solution_error: 'Phản ánh: Nội dung lời giải chi tiết có sai sót.',
+  duplicate_question: 'Phản ánh: Câu hỏi bị trùng lặp trong đề.',
+  other: 'Phản ánh lỗi câu hỏi.'
+};
+
+function mapReportStatusToClient(rawStatus) {
+  const s = String(rawStatus || '').trim().toLowerCase();
+  if (s === 'fixed' || s === 'resolved') return 'resolved';
+  if (s === 'rejected' || s === 'hidden' || s === 'dismissed') return 'dismissed';
+  return 'open';
+}
+
+function findQuestionMatchInList(questions, { questionId = '', questionCode = '', questionOrder = 0 } = {}) {
+  const list = Array.isArray(questions) ? questions : [];
+  if (!list.length) return { index: -1, question: null };
+  let idx = -1;
+  if (questionId) {
+    idx = list.findIndex((q) => q && q.id === questionId);
+  }
+  if (idx < 0 && questionCode) {
+    idx = list.findIndex((q) => q && (q.questionCode || q.question_code) === questionCode);
+  }
+  if (idx < 0 && questionOrder > 0) {
+    idx = list.findIndex((q) => q && Number(q.order || q.displayNumber) === Number(questionOrder));
+    if (idx < 0 && questionOrder <= list.length) {
+      idx = questionOrder - 1;
+    }
+  }
+  return { index: idx, question: idx >= 0 ? list[idx] : null };
+}
 
 export const EXAM_SECTION_CONFIG = {
   thptqg: [
@@ -53,7 +232,7 @@ export const EXAM_SECTION_CONFIG = {
     { key: 'part_3', title: 'Phần III. Trả lời ngắn', durationMinutes: 90, questionCount: 6 }
   ],
   hsa: [
-    { key: 'part_1', title: 'Phần 1: Toán học & Xử lý số liệu', durationMinutes: 75, questionCount: 50 },
+    { key: 'part_1', title: 'Phần 1: Tư duy Định lượng', durationMinutes: 75, questionCount: 50 },
     { key: 'part_2', title: 'Phần 2: Ngôn ngữ - Văn học', durationMinutes: 60, questionCount: 50 },
     { key: 'part_3', title: 'Phần 3: Khoa học / Tiếng Anh', durationMinutes: 60, questionCount: 50 }
   ],
@@ -117,6 +296,23 @@ export function canManagePracticePool(actor, activeClasses = [], examType, targe
   return false;
 }
 
+export function resolveStaffPreviewRoleMeta(roles = []) {
+  const list = Array.isArray(roles) ? roles : [];
+  if (list.includes('admin')) return { role: 'admin', roleLabel: 'Quản trị viên' };
+  if (list.includes('teacher')) return { role: 'teacher', roleLabel: 'Giáo viên' };
+  if (list.includes('assistant')) return { role: 'assistant', roleLabel: 'Trợ giảng' };
+  return { role: 'staff', roleLabel: 'Ban điều hành' };
+}
+
+export function canViewAllStaffPreviews(actor) {
+  return Boolean(
+    actor &&
+      actor.status === 'active' &&
+      Array.isArray(actor.roles) &&
+      (isAdmin(actor) || actor.roles.includes('teacher'))
+  );
+}
+
 export function computeManageablePools(actor, activeClasses = []) {
   return {
     thptqg_10: canManagePracticePool(actor, activeClasses, 'thptqg', 10),
@@ -127,13 +323,8 @@ export function computeManageablePools(actor, activeClasses = []) {
   };
 }
 
-export async function computePracticeAccess(db, actor) {
-  const [classesRes, yearsRes] = await Promise.all([
-    db.from('mc_classes').select('*').limit(300),
-    db.from('mc_school_years').select('*').order('starts_on', { ascending: false }).limit(50)
-  ]);
-  const allClasses = data(classesRes) || [];
-  const schoolYears = data(yearsRes) || [];
+export async function computePracticeAccess(db, actor, { cache = false } = {}) {
+  const { allClasses, schoolYears } = await loadCatalogData(db, { cache });
   const activeClasses = allClasses.filter((c) => !c.archived);
   const classById = new Map(allClasses.map((c) => [c.id, c]));
 
@@ -178,12 +369,7 @@ export async function computePracticeAccess(db, actor) {
     }
   }
 
-  const histRes = await db
-      .from('mc_student_grade_history')
-      .select('*')
-      .eq('uid', actor.uid)
-      .order('grade', { ascending: true });
-  const historyRows = isMissingSchemaError(histRes?.error) ? [] : (data(histRes) || []);
+  const historyRows = await loadGradeHistoryRows(db, actor.uid, { cache });
 
   for (const h of historyRows) {
     if (Number.isInteger(h.grade)) {
@@ -683,6 +869,28 @@ export function projectSolutionQuestion(q) {
   };
 }
 
+export function normalizeOptionalScheduleTs(val) {
+  if (val === undefined) return undefined;
+  if (val === null || val === '' || val === false) return null;
+  const n = Number(val);
+  demand(
+    Number.isSafeInteger(n) && n > 946684800000 && n < 4102444800000,
+    400,
+    'Thời điểm hẹn giờ mở / đóng đề không hợp lệ.'
+  );
+  return n;
+}
+
+export function isExamUnreleasedForStudent(exam, now = Date.now()) {
+  const scheduledOpen = Number(exam?.scheduled_opens_at ?? exam?.scheduledOpensAt ?? 0);
+  return Boolean(scheduledOpen > 0 && now < scheduledOpen);
+}
+
+export function isExamClosedForStudent(exam, now = Date.now()) {
+  const scheduledClose = Number(exam?.scheduled_closes_at ?? exam?.scheduledClosesAt ?? 0);
+  return Boolean(scheduledClose > 0 && now >= scheduledClose);
+}
+
 export function normalizeExamRow(row) {
   if (!row || typeof row !== 'object') return null;
   const rawQuestions = Array.isArray(row.questions) ? row.questions : [];
@@ -715,6 +923,8 @@ export function normalizeExamRow(row) {
       (examType === 'thptqg' ? 90 : examType === 'hsa' ? 195 : 150),
     section_config: row.section_config ?? row.sections ?? meta.sectionConfig ?? EXAM_SECTION_CONFIG[examType] ?? [],
     updated_at: row.updated_at ?? meta.updatedAt ?? row.opens_at,
+    scheduled_opens_at: meta.scheduledOpensAt !== undefined ? (Number(meta.scheduledOpensAt) || null) : null,
+    scheduled_closes_at: meta.scheduledClosesAt !== undefined ? (Number(meta.scheduledClosesAt) || null) : null,
     shared_school_year_ids: Array.isArray(meta.sharedSchoolYearIds) ? meta.sharedSchoolYearIds : [],
     questions: cleanQuestions,
     _examMeta: meta
@@ -742,6 +952,8 @@ export function normalizeExamSummaryRow(row) {
       (examType === 'thptqg' ? 90 : examType === 'hsa' ? 195 : 150),
     section_config: row.section_config ?? row.sections ?? meta.sectionConfig ?? EXAM_SECTION_CONFIG[examType] ?? [],
     updated_at: row.updated_at ?? meta.updatedAt ?? row.opens_at,
+    scheduled_opens_at: meta.scheduledOpensAt !== undefined ? (Number(meta.scheduledOpensAt) || null) : null,
+    scheduled_closes_at: meta.scheduledClosesAt !== undefined ? (Number(meta.scheduledClosesAt) || null) : null,
     shared_school_year_ids: Array.isArray(meta.sharedSchoolYearIds) ? meta.sharedSchoolYearIds : [],
     questions: [],
     _summaryCounts: {
@@ -798,6 +1010,14 @@ function examPayload(examRow) {
         sourceFiles: Array.isArray(prevMeta.sourceFiles) ? prevMeta.sourceFiles : []
       }
     : {};
+  const scheduledOpensAt =
+    'scheduled_opens_at' in examRow
+      ? (Number(examRow.scheduled_opens_at) || null)
+      : (Number(prevMeta.scheduledOpensAt) || null);
+  const scheduledClosesAt =
+    'scheduled_closes_at' in examRow
+      ? (Number(examRow.scheduled_closes_at) || null)
+      : (Number(prevMeta.scheduledClosesAt) || null);
   const examMeta = {
     ...driveMetaFields,
     examType: examRow.exam_type,
@@ -808,12 +1028,18 @@ function examPayload(examRow) {
     durationMinutes: Number(examRow.duration_minutes) || 90,
     sectionConfig: examRow.section_config || EXAM_SECTION_CONFIG[examRow.exam_type] || [],
     updatedAt: examRow.updated_at || Date.now(),
+    scheduledOpensAt,
+    scheduledClosesAt,
     sharedSchoolYearIds: Array.isArray(examRow.shared_school_year_ids) ? examRow.shared_school_year_ids : []
   };
   const questionsWithMeta = attachExamMetaToQuestions(examRow.questions, examMeta);
   const now = Date.now();
-  const opensAt = Number(examRow.opens_at) || now;
-  const closesAt = Number(examRow.closes_at) > opensAt ? Number(examRow.closes_at) : opensAt + 365 * 86400_000;
+  const opensAt = scheduledOpensAt || Number(examRow.opens_at) || now;
+  const defaultFarClose = opensAt + 100 * 365 * 86400_000;
+  const closesAt =
+    scheduledClosesAt && scheduledClosesAt > opensAt
+      ? scheduledClosesAt
+      : (Number(examRow.closes_at) > opensAt && !('scheduled_closes_at' in examRow) ? Number(examRow.closes_at) : defaultFarClose);
   const payload = {
     id: examRow.id,
     class_id: examRow.class_id || null,
@@ -859,6 +1085,7 @@ async function saveExamFallbackToBaseTable(db, examRow, activeClasses = []) {
 }
 
 export async function saveExamRowToDb(db, examRow, activeClasses = []) {
+  invalidatePracticeMetadataCache(examRow?.id || null);
   const rpcRes = await db.rpc('mc_save_room_exam',{p_exam:examPayload(examRow),p_bank:[],p_versions:[],p_expected_updated:examRow._expectedUpdatedAt ?? null});
   if (isMissingSchemaError(rpcRes?.error)) {
     return saveExamFallbackToBaseTable(db, examRow, activeClasses);
@@ -1651,7 +1878,7 @@ export async function recordStudentGradeHistoryBeforeTransition(db, classesToRec
     }
 }
 
-export async function loadSharedExamIdsForYear(db, exams = [], currentSchoolYearId) {
+export async function loadSharedExamIdsForYear(db, exams = [], currentSchoolYearId, { cache = false } = {}) {
   const sharedExamIds = new Set();
   if (!currentSchoolYearId) return sharedExamIds;
   for (const ex of exams || []) {
@@ -1660,17 +1887,50 @@ export async function loadSharedExamIdsForYear(db, exams = [], currentSchoolYear
     }
   }
   const examIds = (exams || []).map((ex) => ex?.id).filter(Boolean);
-  let query = db.from('mc_exam_year_shares').select('exam_id').eq('school_year_id', currentSchoolYearId);
-  if (examIds.length === 1) query = query.eq('exam_id', examIds[0]);
-  const sharesRes = await query;
-  const shares = isMissingSchemaError(sharesRes?.error) ? [] : (data(sharesRes) || []);
+  const shareKey = `${currentSchoolYearId}:${examIds.length === 1 ? examIds[0] : '*'}`;
+  let shares;
+  if (cache) {
+    const now = Date.now();
+    const hit = examSharesCache.get(shareKey);
+    if (hit && hit.expiresAt > now) {
+      shares = hit.value;
+    } else {
+      if (hit) examSharesCache.delete(shareKey);
+      const pending = inFlightExamShares.get(shareKey);
+      if (pending) {
+        shares = await pending;
+      } else {
+        const startVer = practiceMetaVersion;
+        const loader = (async () => {
+          let query = db.from('mc_exam_year_shares').select('exam_id').eq('school_year_id', currentSchoolYearId);
+          if (examIds.length === 1) query = query.eq('exam_id', examIds[0]);
+          const sharesRes = await query;
+          const rows = isMissingSchemaError(sharesRes?.error) ? [] : (data(sharesRes) || []);
+          if (practiceMetaVersion === startVer) {
+            pruneMapByTtl(examSharesCache, Date.now(), 250);
+            examSharesCache.set(shareKey, { value: rows, expiresAt: Date.now() + PRACTICE_META_CACHE_TTL_MS });
+          }
+          return rows;
+        })().finally(() => {
+          if (inFlightExamShares.get(shareKey) === loader) inFlightExamShares.delete(shareKey);
+        });
+        inFlightExamShares.set(shareKey, loader);
+        shares = await loader;
+      }
+    }
+  } else {
+    let query = db.from('mc_exam_year_shares').select('exam_id').eq('school_year_id', currentSchoolYearId);
+    if (examIds.length === 1) query = query.eq('exam_id', examIds[0]);
+    const sharesRes = await query;
+    shares = isMissingSchemaError(sharesRes?.error) ? [] : (data(sharesRes) || []);
+  }
   for (const s of shares) {
     if (s?.exam_id) sharedExamIds.add(s.exam_id);
   }
   return sharedExamIds;
 }
 
-export function isStudentAllowedExam(access, exam, sharedExamIds = new Set()) {
+export function isStudentAllowedExam(access, exam, sharedExamIds = new Set(), now = Date.now()) {
   if (access.isAlumni) return false;
   const examType = String(exam.exam_type || '').toLowerCase();
   if (!EXAM_TYPES.includes(examType)) return false;
@@ -1694,6 +1954,7 @@ export function isStudentAllowedExam(access, exam, sharedExamIds = new Set()) {
   }
 
   if (exam.status !== 'published') return false;
+  if (isExamUnreleasedForStudent(exam, now)) return false;
 
   const isCurrentOrSharedYear =
     !exam.school_year_id ||
@@ -1828,13 +2089,15 @@ async function deletePracticeSolutionYoutubeVideosSafe({ db, env, examIds = [], 
   }
 }
 
-export async function practiceRooms(request, path, { db, actor, session = null, env, openDrive, openYoutube = configuredYoutube }) {
+export async function practiceRooms(request, path, { db, actor, session = null, env, openDrive, openYoutube = configuredYoutube, cache = false, ctx = null }) {
   const method = request.method;
   const now = Date.now();
+  const d1 = db?._d1 || null;
+  const loadDrivePack = (ex) => loadExamQuestionsFromDrive(ex, { env, openDrive, d1, ctx });
 
   // 1. Sảnh Phòng luyện & Danh sách bộ đề
   if (path === '/api/practice/rooms' && method === 'GET') {
-    const access = await computePracticeAccess(db, actor);
+    const access = await computePracticeAccess(db, actor, { cache });
     const roomsSp = new URL(request.url).searchParams;
     const gradeParam = Number(roomsSp.get('grade'));
     const requestedGrade = [10, 11, 12].includes(gradeParam) ? gradeParam : null;
@@ -1909,7 +2172,7 @@ export async function practiceRooms(request, path, { db, actor, session = null, 
     };
 
     const visibleExams = rawExams.filter((e) => {
-      if (!isStudentAllowedExam(access, e, sharedExamIds)) return false;
+      if (!isStudentAllowedExam(access, e, sharedExamIds, now)) return false;
       if (!requestedGrade) return true;
       const tg = Number(e.target_grade) || 12;
       if (isExamInPastPoolForStudent(e)) {
@@ -1938,13 +2201,18 @@ export async function practiceRooms(request, path, { db, actor, session = null, 
       }
     }
 
-    // Tải lịch sử làm bài của học sinh và thống kê tổng lượt làm bài
+    // Tải lịch sử làm bài của học sinh (và lịch sử làm thử cá nhân của Ban điều hành) + thống kê tổng lượt làm bài
     let userAttempts = [];
     let attemptCountsByExam = {};
     if (examIds.length > 0) {
       userAttempts = (await readAttemptHeaders(db, { uid: actor.uid, examIds }))
-        .filter(attempt => !attempt.is_preview)
-        .sort((x, y) => x.attempt_no - y.attempt_no);
+        .filter((attempt) => (access.isStaff ? true : !attempt.is_preview))
+        .sort(
+          (x, y) =>
+            (Number(x.started_at) || Number(x.submitted_at) || 0) -
+              (Number(y.started_at) || Number(y.submitted_at) || 0) ||
+            (Number(x.attempt_no) || 0) - (Number(y.attempt_no) || 0)
+        );
 
       const statsRes = await db.rpc('mc_practice_stats',{p_exam_ids:examIds});
       if (isMissingSchemaError(statsRes?.error)) {
@@ -1986,7 +2254,11 @@ export async function practiceRooms(request, path, { db, actor, session = null, 
         } catch {}
       }
       if (!attemptsByExam[a.exam_id]) {
-        attemptsByExam[a.exam_id] = { inProgressAttempt: null, history: [] };
+        attemptsByExam[a.exam_id] = {
+          inProgressAttempt: null,
+          history: [],
+          ...(access.isStaff ? { previewInProgressAttempt: null, previewHistory: [] } : {})
+        };
       }
       if (a.status === 'in_progress' && !a.is_preview) {
         attemptsByExam[a.exam_id].inProgressAttempt = {
@@ -2005,6 +2277,34 @@ export async function practiceRooms(request, path, { db, actor, session = null, 
         attemptsByExam[a.exam_id].history.push({
           attemptId: a.id,
           attemptNo: a.attempt_no || attemptsByExam[a.exam_id].history.length + 1,
+          practiceMode: a.practice_mode || 'full',
+          sectionKey: a.section_key || 'all',
+          selectedCombination: a.selected_combination || null,
+          startedAt,
+          submittedAt,
+          timeSpentSeconds: Math.max(1, Math.round((submittedAt - startedAt) / 1000)),
+          score: Number(a.score ?? 0),
+          max: Number(a.max_score ?? 0)
+        });
+      } else if (access.isStaff && a.is_preview && a.status === 'in_progress') {
+        attemptsByExam[a.exam_id].previewInProgressAttempt = {
+          attemptId: a.id,
+          attemptNo: a.attempt_no || (attemptsByExam[a.exam_id].previewHistory.length + 1),
+          isPreview: true,
+          practiceMode: a.practice_mode || 'full',
+          sectionKey: a.section_key || 'all',
+          selectedCombination: a.selected_combination || null,
+          startedAt: a.started_at,
+          expiresAt: a.expires_at,
+          sectionStates: a.section_states || {}
+        };
+      } else if (access.isStaff && a.is_preview && a.status === 'submitted') {
+        const startedAt = Number(a.started_at) || Number(a.submitted_at) || now;
+        const submittedAt = Number(a.submitted_at) || now;
+        attemptsByExam[a.exam_id].previewHistory.push({
+          attemptId: a.id,
+          attemptNo: attemptsByExam[a.exam_id].previewHistory.length + 1,
+          isPreview: true,
           practiceMode: a.practice_mode || 'full',
           sectionKey: a.section_key || 'all',
           selectedCombination: a.selected_combination || null,
@@ -2136,17 +2436,43 @@ export async function practiceRooms(request, path, { db, actor, session = null, 
         classTotalStudents,
         classSubmittedStudents: classSubmittedSetsByExam.get(e.id)?.size || 0,
         opensAt: e.opens_at,
+        closesAt: e.closes_at || null,
+        scheduledOpensAt: e.scheduled_opens_at || null,
+        scheduledClosesAt: e.scheduled_closes_at || null,
+        isScheduledPending: Boolean(e.status === 'published' && isExamUnreleasedForStudent(e, now)),
+        isClosed: Boolean(e.status === 'published' && isExamClosedForStudent(e, now)),
         updatedAt: e.updated_at || e.opens_at
       };
     });
 
+    let openReportCount = 0;
+    if (access.isStaff && access.canManageAny) {
+      const manageableExamIds = new Set(formattedExams.filter((e) => e.canManage).map((e) => e.id));
+      if (manageableExamIds.size > 0 || isAdmin(actor)) {
+        try {
+          const repCntRes = await db
+            .from('mc_question_reports')
+            .select('id,exam_id,status')
+            .in('status', ['new', 'in_progress'])
+            .limit(500);
+          if (!repCntRes?.error && Array.isArray(repCntRes.data)) {
+            openReportCount = repCntRes.data.filter(
+              (r) => r && (manageableExamIds.has(r.exam_id) || isAdmin(actor))
+            ).length;
+          }
+        } catch {}
+      }
+    }
+
     return json({
+      serverNow: now,
       access: {
         isAdmin: access.isAdmin,
         isTeacher: access.isTeacher,
         isStaff: access.isStaff,
         canManageAny: access.canManageAny,
         canViewClassResults,
+        openReportCount,
         isStudent: access.isStudent,
         isAlumni: access.isAlumni,
         activeGrades: access.activeGrades,
@@ -2171,10 +2497,10 @@ export async function practiceRooms(request, path, { db, actor, session = null, 
   if (startMatch && method === 'POST') {
     const examId = id(startMatch[1]);
     const b = await readJson(request, 16384);
-    let exam = normalizeExamRow(data(await db.from('mc_exams').select('*').eq('id', examId).maybeSingle()));
+    let exam = await loadExamRowCached(db, examId, { cache });
     demand(exam && EXAM_TYPES.includes(String(exam.exam_type || '').toLowerCase()), 404, 'Không tìm thấy đề luyện.');
 
-    const access = await computePracticeAccess(db, actor);
+    const access = await computePracticeAccess(db, actor, { cache });
     const examType = String(exam.exam_type).toLowerCase();
     const isPreview = Boolean(b.isPreview);
 
@@ -2185,13 +2511,20 @@ export async function practiceRooms(request, path, { db, actor, session = null, 
         'Bạn không có quyền làm thử đề này.'
       );
     } else {
-      const sharedExamIds = await loadSharedExamIdsForYear(db, [exam], access.currentSchoolYearId);
+      const sharedExamIds = await loadSharedExamIdsForYear(db, [exam], access.currentSchoolYearId, { cache });
       demand(
-        isStudentAllowedExam(access, exam, sharedExamIds),
+        isStudentAllowedExam(access, exam, sharedExamIds, now),
         403,
         access.isAlumni
           ? 'Tài khoản cựu học sinh đã hoàn thành khóa học nên không còn quyền truy cập phòng luyện.'
-          : 'Bạn không có quyền làm đề này.'
+          : isExamUnreleasedForStudent(exam, now)
+            ? 'Đề thi chưa đến thời điểm mở làm bài.'
+            : 'Bạn không có quyền làm đề này.'
+      );
+      demand(
+        !isExamClosedForStudent(exam, now),
+        403,
+        'Đề thi này đã đóng, không nhận thêm lượt làm bài mới.'
       );
     }
 
@@ -2218,7 +2551,7 @@ export async function practiceRooms(request, path, { db, actor, session = null, 
       );
     }
 
-    exam = await loadExamQuestionsFromDrive(exam, { env, openDrive });
+    exam = await loadDrivePack(exam);
     const mediaOpts = { env, requestUrl: request.url, actor, session };
     const isDriveExam = exam._examMeta?.storage === 'drive';
 
@@ -2261,8 +2594,8 @@ export async function practiceRooms(request, path, { db, actor, session = null, 
       }
     }
 
-    const nonPreviewCount = userAttempts.filter((a) => !a.is_preview && !a._deleted).length;
-    const attemptNo = isPreview ? 0 : nonPreviewCount + 1;
+    const sameModeCount = userAttempts.filter((a) => Boolean(a.is_preview) === isPreview && !a._deleted).length;
+    const attemptNo = sameModeCount + 1;
     const attemptId = `att_${randomUUID().replace(/-/g, '')}`;
     const activeDeviceToken = randomUUID();
 
@@ -2272,6 +2605,16 @@ export async function practiceRooms(request, path, { db, actor, session = null, 
       selectedCombination,
       now
     });
+
+    if (!isPreview && exam.scheduled_closes_at && exam.scheduled_closes_at > now) {
+      init.expiresAt = Math.min(init.expiresAt, exam.scheduled_closes_at);
+      for (const secKey of Object.keys(init.sectionStates || {})) {
+        const secState = init.sectionStates[secKey];
+        if (secState && secState.expiresAt) {
+          secState.expiresAt = Math.min(secState.expiresAt, exam.scheduled_closes_at);
+        }
+      }
+    }
 
     const newAttemptRow = {
       id: attemptId,
@@ -2317,6 +2660,32 @@ export async function practiceRooms(request, path, { db, actor, session = null, 
     const examId = id(draftMatch[1]);
     const b = await readJson(request, 131072);
     const attemptId = id(b.attemptId);
+
+    if (d1) {
+      const fastRes = await saveAttemptDraftFastD1(d1, {
+        attemptId,
+        examId,
+        uid: actor.uid,
+        activeDeviceToken: b.activeDeviceToken,
+        responses: b.responses,
+        draftMeta: b.draftMeta,
+        now,
+        graceMs: GRACE_PERIOD_MS
+      });
+      if (fastRes.deviceSuperseded) {
+        return json(
+          {
+            code: 'DEVICE_SUPERSEDED',
+            error: 'Bài thi đã được mở trên một thiết bị hoặc tab mới hơn.'
+          },
+          409
+        );
+      }
+      if (fastRes.conflictStatus) {
+        return json({ ok: false, status: fastRes.conflictStatus, serverNow: fastRes.serverNow }, 409);
+      }
+      return json({ ok: true, serverNow: fastRes.serverNow, draftUpdatedAt: fastRes.draftUpdatedAt });
+    }
 
     const attempt = normalizeAttemptRow(
       data(
@@ -2439,17 +2808,17 @@ export async function practiceRooms(request, path, { db, actor, session = null, 
     const b = await readJson(request, 131072);
     const attemptId = id(b.attemptId);
 
-    const [examRes, attRes] = await Promise.all([
-      db.from('mc_exams').select('*').eq('id', examId).maybeSingle(),
+    const [loadedSectionExam, attRes] = await Promise.all([
+      loadExamRowCached(db, examId, { cache }),
       db.from('mc_practice_attempts').select('*').eq('id', attemptId).eq('exam_id', examId).maybeSingle()
     ]);
-    let exam = normalizeExamRow(data(examRes));
+    let exam = loadedSectionExam;
     const attempt = normalizeAttemptRow(data(attRes));
     demand(exam && attempt && attempt.uid === actor.uid, 404, 'Không tìm thấy bài làm.');
     const mediaOpts = { env, requestUrl: request.url, actor, session };
 
     if (b.action === 'submit_section' && attempt.status === 'submitted') {
-      exam = await loadExamQuestionsFromDrive(exam, { env, openDrive });
+      exam = await loadDrivePack(exam);
       return json({
         ...buildSubmittedResultPayload(exam, attempt, mediaOpts),
         completedAllSections: true
@@ -2469,7 +2838,7 @@ export async function practiceRooms(request, path, { db, actor, session = null, 
 
     if (attempt.expires_at && now > attempt.expires_at + GRACE_PERIOD_MS) {
       if (b.action === 'submit_section') {
-        exam = await loadExamQuestionsFromDrive(exam, { env, openDrive });
+        exam = await loadDrivePack(exam);
         const finalized = await finalizeAttemptInDb(
           db,
           attempt,
@@ -2488,7 +2857,7 @@ export async function practiceRooms(request, path, { db, actor, session = null, 
       }
       demand(false, 409, 'Bài thi đã hết thời gian.');
     }
-    exam = await loadExamQuestionsFromDrive(exam, { env, openDrive });
+    exam = await loadDrivePack(exam);
     const isDriveExam = exam._examMeta?.storage === 'drive';
     const examType = String(exam.exam_type || 'thptqg').toLowerCase();
     const sectionStates = { ...(attempt.section_states || {}) };
@@ -2525,12 +2894,19 @@ export async function practiceRooms(request, path, { db, actor, session = null, 
       }
 
       if (st.status === 'waiting') {
+        if (!attempt.is_preview && isExamClosedForStudent(exam, now)) {
+          throw new ApiError(403, 'Đề thi đã đóng, không thể bắt đầu phần thi mới.');
+        }
         const durMs = (Number(st.durationMinutes) || 60) * 60_000;
+        let nextSecExpiresAt = now + durMs;
+        if (!attempt.is_preview && exam.scheduled_closes_at && exam.scheduled_closes_at > now) {
+          nextSecExpiresAt = Math.min(nextSecExpiresAt, exam.scheduled_closes_at);
+        }
         sectionStates[targetSection] = {
           ...st,
           status: 'in_progress',
           startedAt: now,
-          expiresAt: now + durMs
+          expiresAt: nextSecExpiresAt
         };
       }
 
@@ -2667,15 +3043,15 @@ export async function practiceRooms(request, path, { db, actor, session = null, 
     const b = await readJson(request, 131072);
     const attemptId = id(b.attemptId);
 
-    const [examRes, attRes] = await Promise.all([
-      db.from('mc_exams').select('*').eq('id', examId).maybeSingle(),
+    const [loadedExam, attRes] = await Promise.all([
+      loadExamRowCached(db, examId, { cache }),
       db.from('mc_practice_attempts').select('*').eq('id', attemptId).eq('exam_id', examId).maybeSingle()
     ]);
-    let exam = normalizeExamRow(data(examRes));
+    let exam = loadedExam;
     const attempt = normalizeAttemptRow(data(attRes));
     demand(exam && attempt && attempt.uid === actor.uid, 404, 'Không tìm thấy bài thi.');
 
-    exam = await loadExamQuestionsFromDrive(exam, { env, openDrive });
+    exam = await loadDrivePack(exam);
     const mediaOpts = { env, requestUrl: request.url, actor, session };
 
     // Idempotent: nếu bài đã nộp trước đó thì trả về ngay kết quả
@@ -2751,8 +3127,45 @@ export async function practiceRooms(request, path, { db, actor, session = null, 
       }
     }
 
+    if (d1 && db?._supabase) {
+      scheduleCompactAttemptSync(d1, db._supabase, ctx);
+    }
+
+    let submitHistory = [];
+    try {
+      const sameModeRows = (await readAttemptHeaders(db, { uid: actor.uid, examIds: [examId] }))
+        .filter((r) => r && r.status === 'submitted' && Boolean(r.is_preview) === Boolean(attempt.is_preview))
+        .sort(
+          (a, b) =>
+            (Number(a.started_at) || Number(a.submitted_at) || 0) -
+              (Number(b.started_at) || Number(b.submitted_at) || 0) ||
+            (Number(a.attempt_no) || 0) - (Number(b.attempt_no) || 0)
+        );
+      submitHistory = sameModeRows.map((r, idx) => {
+        const st = Number(r.started_at) || Number(r.submitted_at) || now;
+        const sb = Number(r.submitted_at) || now;
+        return {
+          attemptId: r.id,
+          attemptNo: idx + 1,
+          isPreview: Boolean(r.is_preview),
+          practiceMode: r.practice_mode || 'full',
+          sectionKey: r.section_key || 'all',
+          selectedCombination: r.selected_combination || null,
+          submittedAt: sb,
+          timeSpentSeconds: Math.max(1, Math.round((sb - st) / 1000)),
+          score: Number(r.score ?? 0),
+          max: Number(r.max_score ?? 0)
+        };
+      });
+    } catch {}
+
     return json({
       ...finalized,
+      isPreview: Boolean(attempt.is_preview),
+      candidateName: actor.name || '',
+      candidateCode: actor.studentCode || '',
+      candidateRoleLabel: attempt.is_preview ? resolveStaffPreviewRoleMeta(actor.roles).roleLabel : 'Học sinh',
+      history: submitHistory,
       questions: attachSignedPracticeMediaUrls(finalized.questions, mediaOpts),
       examTitle: exam.title,
       examCode: exam.exam_code || '',
@@ -2768,23 +3181,27 @@ export async function practiceRooms(request, path, { db, actor, session = null, 
     const examId = id(resultMatch[1]);
     const attemptId = id(resultMatch[2]);
 
-    const [examRes, attRes] = await Promise.all([
-      db.from('mc_exams').select('*').eq('id', examId).maybeSingle(),
+    const [loadedExam, attRes] = await Promise.all([
+      loadExamRowCached(db, examId, { cache }),
       db.from('mc_practice_attempts').select('*').eq('id', attemptId).eq('exam_id', examId).maybeSingle()
     ]);
-    let exam = normalizeExamRow(data(examRes));
+    let exam = loadedExam;
     let attempt = normalizeAttemptRow(data(attRes));
     if (!exam || !EXAM_TYPES.includes(String(exam.exam_type || '').toLowerCase())) {
       return null; // Nhường cho hệ thống đề theo lớp cũ (nếu có)
     }
     demand(attempt, 404, 'Không tìm thấy lượt làm bài.');
 
-    if (attempt.uid !== actor.uid && !isAdmin(actor)) {
-      const memberships = data(await db.from('mc_class_memberships').select('class_id').eq('uid', attempt.uid).eq('member_role', 'student').eq('status', 'active')) || [];
-      demand(memberships.some(m => staffCan(actor, m.class_id, 'practice.manage')), 403, 'Bạn không có quyền xem kết quả lượt làm bài này.');
+    if (attempt.uid !== actor.uid) {
+      if (attempt.is_preview) {
+        demand(canViewAllStaffPreviews(actor), 403, 'Bạn không có quyền xem kết quả lượt làm thử này.');
+      } else if (!isAdmin(actor)) {
+        const memberships = data(await db.from('mc_class_memberships').select('class_id').eq('uid', attempt.uid).eq('member_role', 'student').eq('status', 'active')) || [];
+        demand(memberships.some(m => staffCan(actor, m.class_id, 'practice.manage')), 403, 'Bạn không có quyền xem kết quả lượt làm bài này.');
+      }
     }
 
-    exam = await loadExamQuestionsFromDrive(exam, { env, openDrive });
+    exam = await loadDrivePack(exam);
     const mediaOpts = { env, requestUrl: request.url, actor, session };
 
     if (attempt.status === 'in_progress') {
@@ -2803,7 +3220,7 @@ export async function practiceRooms(request, path, { db, actor, session = null, 
     const startedAt = Number(attempt.started_at) || Number(attempt.submitted_at) || now;
     const submittedAt = Number(attempt.submitted_at) || now;
 
-    // Lấy danh sách các lần làm bài của học sinh trên đề này + phổ điểm
+    // Lấy danh sách các lần làm bài (hoặc làm thử) cùng chế độ của người làm trên đề này + phổ điểm + tên người làm
     let history = [];
     const buckets = [
       { label: '0 - 20%', count: 0 },
@@ -2812,28 +3229,37 @@ export async function practiceRooms(request, path, { db, actor, session = null, 
       { label: '60 - 80%', count: 0 },
       { label: '80 - 100%', count: 0 }
     ];
+    const [attemptHeaderRows, candidateAccRes] = await Promise.all([
+      readAttemptHeaders(db, { uid: attempt.uid, examIds: [examId] }),
+      db.from('mc_accounts').select('uid,display_name,roles,student_code').eq('uid', attempt.uid).maybeSingle()
+    ]);
+    const candidateAcc = (!candidateAccRes?.error && candidateAccRes?.data) ? candidateAccRes.data : null;
     {
-      const rows = await readAttemptHeaders(db, { uid: attempt.uid, examIds: [examId] });
-      const normalizedList = rows
-        .filter((r) => r && r.status === 'submitted')
-        .sort((a, b) => (Number(a.attempt_no) || 0) - (Number(b.attempt_no) || 0));
+      const wantPreview = Boolean(attempt.is_preview);
+      const normalizedList = attemptHeaderRows
+        .filter((r) => r && r.status === 'submitted' && r.uid === attempt.uid && Boolean(r.is_preview) === wantPreview)
+        .sort(
+          (a, b) =>
+            (Number(a.started_at) || Number(a.submitted_at) || 0) -
+              (Number(b.started_at) || Number(b.submitted_at) || 0) ||
+            (Number(a.attempt_no) || 0) - (Number(b.attempt_no) || 0)
+        );
       for (const r of normalizedList) {
-        if (r.uid === attempt.uid && !r.is_preview) {
-            const st = Number(r.started_at) || Number(r.submitted_at) || now;
-            const sb = Number(r.submitted_at) || now;
-            history.push({
-              attemptId: r.id,
-              attemptNo: r.attempt_no || history.length + 1,
-              practiceMode: r.practice_mode || 'full',
-              sectionKey: r.section_key || 'all',
-              selectedCombination: r.selected_combination || null,
-              submittedAt: sb,
-              timeSpentSeconds: Math.max(1, Math.round((sb - st) / 1000)),
-              score: Number(r.score ?? 0),
-              max: Number(r.max_score ?? 0)
-            });
-          }
-        }
+        const st = Number(r.started_at) || Number(r.submitted_at) || now;
+        const sb = Number(r.submitted_at) || now;
+        history.push({
+          attemptId: r.id,
+          attemptNo: history.length + 1,
+          isPreview: wantPreview,
+          practiceMode: r.practice_mode || 'full',
+          sectionKey: r.section_key || 'all',
+          selectedCombination: r.selected_combination || null,
+          submittedAt: sb,
+          timeSpentSeconds: Math.max(1, Math.round((sb - st) / 1000)),
+          score: Number(r.score ?? 0),
+          max: Number(r.max_score ?? 0)
+        });
+      }
     }
     const statsRes = await db.rpc('mc_practice_stats',{p_exam_ids:[examId]});
     if (isMissingSchemaError(statsRes?.error)) {
@@ -2859,6 +3285,12 @@ export async function practiceRooms(request, path, { db, actor, session = null, 
     const resultPayload = buildSubmittedResultPayload(exam, attempt, mediaOpts);
     return json({
       ...resultPayload,
+      isPreview: Boolean(attempt.is_preview),
+      candidateName: candidateAcc?.display_name || (attempt.uid === actor.uid ? actor.name || '' : ''),
+      candidateCode: candidateAcc?.student_code || '',
+      candidateRoleLabel: attempt.is_preview
+        ? resolveStaffPreviewRoleMeta(candidateAcc?.roles).roleLabel
+        : 'Học sinh',
       targetGrade: exam.target_grade || 12,
       results: Array.isArray(attempt.results) && attempt.results.length ? attempt.results : graded.results,
       sectionSummary: graded.sectionSummary,
@@ -2897,7 +3329,13 @@ export async function practiceRooms(request, path, { db, actor, session = null, 
       demand(staffCan(actor, targetClass.id, 'practice.manage'), 403, 'Bạn không có quyền xem kết quả học sinh của lớp này.');
       scopedClasses = [targetClass];
     } else {
-      demand(isAdmin(actor) || manageableClasses.length > 0, 403, 'Bạn không có quyền xem kết quả học sinh theo đề.');
+      const canManagePool = canManagePracticePool(
+        actor,
+        allClasses.filter((c) => c && !c.archived),
+        exam.exam_type,
+        exam.target_grade
+      );
+      demand(isAdmin(actor) || canManagePool || manageableClasses.length > 0, 403, 'Bạn không có quyền xem kết quả học sinh theo đề.');
       scopedClasses = manageableClasses;
     }
 
@@ -3082,6 +3520,111 @@ export async function practiceRooms(request, path, { db, actor, session = null, 
     }
     missing.sort((x, y) => String(x.studentName || '').localeCompare(String(y.studentName || ''), 'vi'));
 
+    // Lượt làm thử đề của Ban điều hành (is_preview = true): tách biệt hoàn toàn khỏi thống kê học sinh
+    const seeAllStaffPreviews = canViewAllStaffPreviews(actor);
+    let rawPreviewRows = [];
+    {
+      let prevRes = await db
+        .from('mc_practice_attempts')
+        .select(
+          'id,exam_id,uid,submitted_at,score,max_score,is_preview,practice_mode,selected_section,selected_combination,status,started_at,deadline_at,draft_meta'
+        )
+        .eq('exam_id', examId)
+        .eq('is_preview', true);
+      if (isMissingSchemaError(prevRes?.error)) {
+        prevRes = await db
+          .from('mc_practice_attempts')
+          .select('id,exam_id,uid,submitted_at,score,max_score,responses')
+          .eq('exam_id', examId);
+      }
+      rawPreviewRows = (!prevRes?.error && Array.isArray(prevRes?.data)) ? prevRes.data : [];
+    }
+
+    const previewAttempts = [];
+    for (const rawRow of rawPreviewRows) {
+      let norm = normalizeAttemptRow(rawRow);
+      if (!norm || !norm.is_preview) continue;
+      if (!seeAllStaffPreviews && norm.uid !== actor.uid) continue;
+      if (norm.status === 'in_progress' && isPastAttemptDeadline(norm, now)) {
+        try {
+          const fullAttempt = await readFullAttempt(db, norm);
+          const finalized = fullAttempt && await autoFinalizeExpiredAttempt(db, fullAttempt, now, exam);
+          if (finalized && finalized.status === 'submitted') {
+            norm = {
+              ...norm,
+              status: 'submitted',
+              submitted_at: finalized.submittedAt,
+              score: finalized.score,
+              max_score: finalized.max
+            };
+          }
+        } catch {}
+      }
+      previewAttempts.push(norm);
+    }
+
+    const previewUids = [...new Set(previewAttempts.map((a) => a.uid).filter(Boolean))];
+    const previewAccountsByUid = new Map();
+    for (let i = 0; i < previewUids.length; i += 100) {
+      const chunk = previewUids.slice(i, i + 100);
+      const accRes = await db
+        .from('mc_accounts')
+        .select('uid,display_name,roles,student_code')
+        .in('uid', chunk);
+      for (const row of (!accRes?.error && Array.isArray(accRes?.data) ? accRes.data : [])) {
+        if (row?.uid) previewAccountsByUid.set(row.uid, row);
+      }
+    }
+
+    const previewByUid = new Map();
+    for (const a of previewAttempts) {
+      const list = previewByUid.get(a.uid) || [];
+      list.push(a);
+      previewByUid.set(a.uid, list);
+    }
+
+    const staffPreviews = [];
+    for (const [uid, list] of previewByUid.entries()) {
+      list.sort(
+        (x, y) =>
+          (Number(x.started_at) || Number(x.submitted_at) || 0) -
+            (Number(y.started_at) || Number(y.submitted_at) || 0) ||
+          (Number(x.attempt_no) || 0) - (Number(y.attempt_no) || 0)
+      );
+      const acc = previewAccountsByUid.get(uid) || accountsByUid.get(uid) || {};
+      const roleMeta = resolveStaffPreviewRoleMeta(acc.roles);
+      list.forEach((a, idx) => {
+        const isSubmitted = a.status === 'submitted';
+        const startedAt = Number(a.started_at) || Number(a.submitted_at) || now;
+        const submittedAt = isSubmitted ? Number(a.submitted_at) || startedAt : null;
+        const score = isSubmitted ? Number(a.score ?? 0) : null;
+        const maxScore = isSubmitted ? Number(a.max_score ?? 0) : null;
+        const scorePct =
+          isSubmitted && maxScore > 0 ? Math.round((score / maxScore) * 1000) / 10 : null;
+        staffPreviews.push({
+          attemptId: a.id,
+          examId,
+          uid,
+          isPreview: true,
+          status: a.status,
+          staffName: acc.display_name || 'Ban điều hành',
+          role: roleMeta.role,
+          roleLabel: roleMeta.roleLabel,
+          attemptNo: idx + 1,
+          practiceMode: a.practice_mode || 'full',
+          sectionKey: a.section_key || 'all',
+          selectedCombination: a.selected_combination || null,
+          score,
+          maxScore,
+          scorePct,
+          startedAt,
+          submittedAt,
+          timeSpentSeconds: isSubmitted ? Math.max(1, Math.round((submittedAt - startedAt) / 1000)) : null
+        });
+      });
+    }
+    staffPreviews.sort((x, y) => (y.submittedAt || y.startedAt || 0) - (x.submittedAt || x.startedAt || 0));
+
     const examType = String(exam.exam_type || 'thptqg').toLowerCase();
     return json({
       exam: {
@@ -3111,7 +3654,8 @@ export async function practiceRooms(request, path, { db, actor, session = null, 
         autoSubmittedAttempts
       },
       submitted,
-      missing
+      missing,
+      staffPreviews
     });
   }
 
@@ -3121,7 +3665,7 @@ export async function practiceRooms(request, path, { db, actor, session = null, 
     const attemptId = id(attemptProctorEventsMatch[1]);
     let attRes = await db
       .from('mc_practice_attempts')
-      .select('id,exam_id,uid,status,fullscreen_exit_count,submission_reason')
+      .select('id,exam_id,uid,status,is_preview,fullscreen_exit_count,submission_reason')
       .eq('id', attemptId)
       .maybeSingle();
     if (isMissingSchemaError(attRes?.error)) {
@@ -3135,20 +3679,28 @@ export async function practiceRooms(request, path, { db, actor, session = null, 
     demand(attempt, 404, 'Không tìm thấy lượt làm bài.');
 
     if (!isAdmin(actor)) {
-      const memberships =
-        data(
-          await db
-            .from('mc_class_memberships')
-            .select('class_id')
-            .eq('uid', attempt.uid)
-            .eq('member_role', 'student')
-            .eq('status', 'active')
-        ) || [];
-      demand(
-        memberships.some((m) => staffCan(actor, m.class_id, 'practice.manage')),
-        403,
-        'Bạn không có quyền xem nhật ký giám sát lượt làm bài này.'
-      );
+      if (attempt.is_preview) {
+        demand(
+          attempt.uid === actor.uid || canViewAllStaffPreviews(actor),
+          403,
+          'Bạn không có quyền xem nhật ký giám sát lượt làm thử này.'
+        );
+      } else {
+        const memberships =
+          data(
+            await db
+              .from('mc_class_memberships')
+              .select('class_id')
+              .eq('uid', attempt.uid)
+              .eq('member_role', 'student')
+              .eq('status', 'active')
+          ) || [];
+        demand(
+          memberships.some((m) => staffCan(actor, m.class_id, 'practice.manage')),
+          403,
+          'Bạn không có quyền xem nhật ký giám sát lượt làm bài này.'
+        );
+      }
     }
 
     const evRes = await db
@@ -3551,10 +4103,10 @@ export async function practiceRooms(request, path, { db, actor, session = null, 
     let examType = 'thptqg';
     let examTitle = '';
     try {
-      const exHeaderRes = await db.from('mc_exams').select('id,title,exam_type').eq('id', attempt.exam_id).maybeSingle();
-      if (!exHeaderRes?.error && exHeaderRes?.data) {
-        examTitle = String(exHeaderRes.data.title || '').slice(0, 250);
-        const normType = String(exHeaderRes.data.exam_type || '').toLowerCase();
+      const exCached = await loadExamRowCached(db, attempt.exam_id, { cache });
+      if (exCached) {
+        examTitle = String(exCached.title || '').slice(0, 250);
+        const normType = String(exCached.exam_type || '').toLowerCase();
         if (['thptqg', 'hsa', 'tsa', 'class'].includes(normType)) examType = normType;
       }
     } catch {}
@@ -3610,8 +4162,18 @@ export async function practiceRooms(request, path, { db, actor, session = null, 
     const b = await readJson(request, 16384);
     const attemptId = id(b.attemptId);
     const examId = id(b.examId);
-    const note = string(b.note, 2000);
-    demand(note.length >= 5, 400, 'Nội dung báo lỗi phải có ít nhất 5 ký tự.');
+    const rawCat = String(b.category || 'other').trim().toLowerCase();
+    const category = REPORT_CATEGORIES.includes(rawCat) ? rawCat : 'other';
+    const rawNote = string(b.note || '', 2000, true);
+    let note = rawNote;
+    if (note.length < 5) {
+      if (category !== 'other' && note.length === 0) {
+        note = DEFAULT_REPORT_NOTE_BY_CATEGORY[category];
+      } else if (category !== 'other' && note.length > 0) {
+        note = `${REPORT_CATEGORY_LABELS[category]}: ${note}`;
+      }
+    }
+    demand(note.length >= 5, 400, 'Vui lòng chọn loại lỗi hoặc nhập mô tả ít nhất 5 ký tự.');
     const questionId = string(b.questionId || '', 64, true);
 
     const attempt = normalizeAttemptRow(
@@ -3640,6 +4202,8 @@ export async function practiceRooms(request, path, { db, actor, session = null, 
       targetQ?.questionCode ||
       targetQ?.question_code;
     demand(targetQ && typeof questionCode === 'string' && questionCode.length > 0, 400, 'Không tìm thấy câu hỏi trong bài làm.');
+    const rawOrder = Number(targetQ?.order || targetQ?.displayNumber);
+    const questionOrder = Number.isSafeInteger(rawOrder) && rawOrder > 0 ? rawOrder : null;
 
     const reportRow = {
       id: `rep_${randomUUID().replace(/-/g, '')}`,
@@ -3647,12 +4211,17 @@ export async function practiceRooms(request, path, { db, actor, session = null, 
       exam_id: examId,
       question_code: questionCode,
       question_version: Number(targetQ?.version) || 1,
+      question_order: questionOrder,
       reported_by: actor.uid,
       description: note,
-      category: 'other',
+      category,
       status: 'new',
       created_at: now
     };
+
+    if (d1 && db?._supabase) {
+      await ensureSupabaseAttemptStub(d1, db._supabase, attempt.id);
+    }
 
     const repRes = await db
       .from('mc_question_reports')
@@ -3672,7 +4241,7 @@ export async function practiceRooms(request, path, { db, actor, session = null, 
       data(repRes);
     }
 
-    return json({ ok: true, questionCode }, 201);
+    return json({ ok: true, reportId: reportRow.id, questionCode, category, note, questionOrder }, 201);
   }
 
   // 7. Quản trị Đề thi & Đăng tải Word (.docx): /api/admin/practice/exams
@@ -3688,7 +4257,7 @@ export async function practiceRooms(request, path, { db, actor, session = null, 
       403,
       'Bạn không có quyền quản lý kho đề này.'
     );
-    exam = await loadExamQuestionsFromDrive(exam, { env, openDrive });
+    exam = await loadDrivePack(exam);
     exam = {
       ...exam,
       questions: attachSignedPracticeMediaUrls(exam.questions, { env, requestUrl: request.url, actor, session })
@@ -3702,14 +4271,58 @@ export async function practiceRooms(request, path, { db, actor, session = null, 
         is_enabled: true
       }));
     }
-    return json({ exam, shares });
+    let openReports = [];
+    try {
+      const repRes = await db
+        .from('mc_question_reports')
+        .select('*')
+        .eq('exam_id', examId)
+        .in('status', ['new', 'in_progress'])
+        .order('created_at', { ascending: false })
+        .limit(200);
+      const repRows = isMissingSchemaError(repRes?.error) ? [] : (data(repRes) || []);
+      if (repRows.length) {
+        const repUids = [...new Set(repRows.map((r) => r.reported_by).filter(Boolean))];
+        const accMap = new Map();
+        if (repUids.length) {
+          const accRes = await db.from('mc_accounts').select('uid,display_name,student_code').in('uid', repUids);
+          for (const a of (isMissingSchemaError(accRes?.error) ? [] : (data(accRes) || []))) {
+            if (a?.uid) accMap.set(a.uid, a);
+          }
+        }
+        openReports = repRows.map((r) => {
+          const acc = accMap.get(r.reported_by);
+          const match = findQuestionMatchInList(exam.questions, {
+            questionCode: r.question_code,
+            questionOrder: Number(r.question_order) || 0
+          });
+          return {
+            id: r.id,
+            attempt_id: r.attempt_id,
+            exam_id: r.exam_id,
+            question_code: r.question_code,
+            question_version: Number(r.question_version) || 1,
+            question_order: match.index >= 0 ? match.index + 1 : (Number(r.question_order) || null),
+            questionId: match.question?.id || null,
+            category: r.category || 'other',
+            note: r.description,
+            status: mapReportStatusToClient(r.status),
+            reported_by: r.reported_by,
+            reporterName: acc?.display_name || r.reported_by || 'Học sinh',
+            reporterStudentCode: acc?.student_code || '',
+            created_at: r.created_at
+          };
+        });
+      }
+    } catch {}
+    return json({ exam, shares, openReports });
   }
 
   if (path === '/api/admin/practice/exams' && method === 'POST') {
     const access = await computePracticeAccess(db, actor);
     demand(access.isStaff, 403, 'Chỉ giáo viên, trợ giảng hoặc quản trị viên mới có quyền quản lý đề.');
-    // Cho phép payload tới 10 MB để lưu trọn bộ đề 150-235 câu hoặc tải lô tệp lên Drive
-    const b = await readJson(request, 10_000_000);
+    // Cho phép payload tới 15 MB để lưu trọn bộ đề 150-235 câu hoặc tải lô tệp nguồn .docx/.pdf (tối đa 10 MB thô) lên Drive
+    const b = await readJson(request, 15_000_000);
     const action = String(b.action || 'save_draft');
     const mediaOpts = { env, requestUrl: request.url, actor, session };
     const useDrive = isPracticeDriveConfigured(env, openDrive);
@@ -4359,12 +4972,43 @@ export async function practiceRooms(request, path, { db, actor, session = null, 
       });
     }
 
+    if (action === 'abort_staged_exam') {
+      const examType = String(b.examType || 'thptqg').toLowerCase();
+      demand(EXAM_TYPES.includes(examType), 400, 'Kỳ thi phải là THPTQG, HSA hoặc TSA.');
+      const targetGrade = examType === 'thptqg' ? (Number(b.targetGrade) || 12) : 12;
+      demand([10, 11, 12].includes(targetGrade), 400, 'Khối lớp của đề phải là 10, 11 hoặc 12.');
+      demand(
+        canManagePracticePool(actor, access.activeClasses, examType, targetGrade),
+        403,
+        `Bạn không có quyền dọn tệp tạm cho kho ${examType.toUpperCase()} khối ${targetGrade}.`
+      );
+      const examId = id(b.examId);
+      demand(
+        new RegExp(`^exam_${examType}_[A-Za-z0-9_-]{4,64}$`).test(examId),
+        400,
+        'Mã bộ đề tạm không hợp lệ.'
+      );
+      const existing = normalizeExamRow(data(await db.from('mc_exams').select('id').eq('id', examId).maybeSingle()));
+      if (existing) {
+        return json({ ok: true, examId, aborted: false, alreadySaved: true });
+      }
+      if (useDrive) {
+        await trashPracticeExamOnDrive({
+          db,
+          env,
+          openDrive: openDrive || configuredDrive,
+          examId
+        });
+      }
+      return json({ ok: true, examId, aborted: true, alreadySaved: false });
+    }
+
     if (action === 'restore_media') {
       const examId = id(b.examId);
       let exam = normalizeExamRow(data(await db.from('mc_exams').select('*').eq('id', examId).maybeSingle()));
       demand(exam, 404, 'Không tìm thấy đề thi.');
       demand(canManagePracticePool(actor, access.activeClasses, exam.exam_type, exam.target_grade), 403, 'Bạn không có quyền sửa hình của đề này.');
-      exam = await loadExamQuestionsFromDrive(exam, { env, openDrive });
+      exam = await loadDrivePack(exam);
       const missing = missingPracticeImageIds(exam.questions);
       demand(Array.isArray(b.images) && b.images.length > 0 && b.images.length <= 100, 400, 'Vui lòng chọn từ 1 đến 100 ảnh.');
       const replacements = new Map();
@@ -4456,21 +5100,176 @@ export async function practiceRooms(request, path, { db, actor, session = null, 
         403,
         'Bạn không có quyền thay đổi trạng thái đề thi này.'
       );
-      if (nextStatus === 'published' && !b.allowPartialStructure) {
+      if (nextStatus === 'published' && exam.status !== 'published' && !b.allowPartialStructure) {
         const fullExam = await loadExamQuestionsFromDrive(exam, { env, openDrive });
         const check = checkExamStructure(exam.exam_type || 'thptqg', fullExam.questions || [], {
           requireFull: (exam.exam_mode || 'full') === 'full'
         });
         demand(check.valid, 400, check.errors[0] || 'Cấu trúc đề chưa đủ điều kiện phát hành.');
       }
+      const nextExamPatch = {
+        ...exam,
+        status: nextStatus,
+        _expectedUpdatedAt: exam.updated_at,
+        updated_at: Math.max(now, Number(exam.updated_at || 0) + 1)
+      };
+      if (b.releaseNow === true && nextStatus === 'published') {
+        nextExamPatch.scheduled_opens_at = null;
+        nextExamPatch.opens_at = now;
+      }
+      if (b.reopenNow === true && nextStatus === 'published') {
+        if (!exam.scheduled_closes_at || exam.scheduled_closes_at <= now) {
+          nextExamPatch.scheduled_closes_at = null;
+        }
+      }
+      const effOpen = Number(nextExamPatch.opens_at) || now;
+      const effSchedClose = Number(nextExamPatch.scheduled_closes_at) || 0;
+      nextExamPatch.closes_at =
+        effSchedClose > effOpen ? effSchedClose : effOpen + 100 * 365 * 86400_000;
+      data(await saveExamRowToDb(db, nextExamPatch, access.activeClasses));
+      return json({
+        ok: true,
+        examId,
+        status: nextStatus,
+        scheduledOpensAt: nextExamPatch.scheduled_opens_at ?? null,
+        scheduledClosesAt: nextExamPatch.scheduled_closes_at ?? null
+      });
+    }
+
+    if (action === 'update_schedule') {
+      const examId = id(b.examId);
+      const exam = normalizeExamRow(data(await db.from('mc_exams').select('*').eq('id', examId).maybeSingle()));
+      demand(exam, 404, 'Không tìm thấy đề thi.');
+      demand(
+        canManagePracticePool(actor, access.activeClasses, exam.exam_type, exam.target_grade),
+        403,
+        'Bạn không có quyền đặt lịch mở / đóng cho đề thi này.'
+      );
+      const parsedOpen = normalizeOptionalScheduleTs(b.scheduledOpensAt);
+      const parsedClose = normalizeOptionalScheduleTs(b.scheduledClosesAt);
+      const nextScheduledOpen = parsedOpen !== undefined ? parsedOpen : (exam.scheduled_opens_at ?? null);
+      const nextScheduledClose = parsedClose !== undefined ? parsedClose : (exam.scheduled_closes_at ?? null);
+      if (nextScheduledOpen && nextScheduledClose) {
+        demand(
+          nextScheduledClose > nextScheduledOpen,
+          400,
+          'Thời điểm đóng đề phải sau thời điểm phát hành đề.'
+        );
+      }
+      let nextStatus = exam.status;
+      if (b.status && ['draft', 'published'].includes(String(b.status))) {
+        nextStatus = String(b.status);
+      } else if (Boolean(b.publishIfDraft) && exam.status === 'draft') {
+        nextStatus = 'published';
+      }
+      if (nextStatus === 'published' && exam.status !== 'published' && !b.allowPartialStructure) {
+        const fullExam = await loadExamQuestionsFromDrive(exam, { env, openDrive });
+        const check = checkExamStructure(exam.exam_type || 'thptqg', fullExam.questions || [], {
+          requireFull: (exam.exam_mode || 'full') === 'full'
+        });
+        demand(check.valid, 400, check.errors[0] || 'Cấu trúc đề chưa đủ điều kiện phát hành.');
+      }
+      const nextOpensAt = nextScheduledOpen || (exam.scheduled_opens_at && !nextScheduledOpen ? now : (Number(exam.opens_at) || now));
+      const nextClosesAt =
+        nextScheduledClose && nextScheduledClose > nextOpensAt
+          ? nextScheduledClose
+          : nextOpensAt + 100 * 365 * 86400_000;
       data(
         await saveExamRowToDb(
           db,
-          { ...exam, status: nextStatus, _expectedUpdatedAt:exam.updated_at, updated_at: Math.max(now,Number(exam.updated_at||0)+1) },
+          {
+            ...exam,
+            status: nextStatus,
+            scheduled_opens_at: nextScheduledOpen,
+            scheduled_closes_at: nextScheduledClose,
+            opens_at: nextOpensAt,
+            closes_at: nextClosesAt,
+            _expectedUpdatedAt: exam.updated_at,
+            updated_at: Math.max(now, Number(exam.updated_at || 0) + 1)
+          },
           access.activeClasses
         )
       );
-      return json({ ok: true, examId, status: nextStatus });
+      return json({
+        ok: true,
+        examId,
+        status: nextStatus,
+        scheduledOpensAt: nextScheduledOpen,
+        scheduledClosesAt: nextScheduledClose
+      });
+    }
+
+    if (action === 'bulk_delete_exams') {
+      demand(
+        Array.isArray(b.examIds) && b.examIds.length >= 1 && b.examIds.length <= 50,
+        400,
+        'Vui lòng chọn từ 1 đến 50 đề để xóa.'
+      );
+      const targetIds = [...new Set(b.examIds.map((rawId) => id(rawId)))];
+      const rows = (data(await db.from('mc_exams').select('*').in('id', targetIds)) || [])
+        .map(normalizeExamRow)
+        .filter(Boolean);
+      if (!rows.length) {
+        return json({ ok: true, deletedExamIds: [], deletedCount: 0 });
+      }
+      for (const ex of rows) {
+        demand(EXAM_TYPES.includes(ex.exam_type), 400, 'Chỉ hỗ trợ xóa hàng loạt đề thuộc phòng luyện.');
+        demand(
+          canManagePracticePool(actor, access.activeClasses, ex.exam_type, ex.target_grade),
+          403,
+          `Bạn không có quyền xóa đề "${ex.title || ex.id}".`
+        );
+      }
+
+      const foundIds = rows.map((e) => e.id);
+      const questionCodes = [
+        ...new Set(
+          rows.flatMap((e) =>
+            (Array.isArray(e.questions) ? e.questions : [])
+              .map((q) => q?.questionCode || q?.question_code)
+              .filter(Boolean)
+          )
+        )
+      ];
+
+      await deletePracticeSolutionYoutubeVideosSafe({ db, env, examIds: foundIds, openYoutube });
+      await deleteInChunks(db, 'mc_practice_solution_files', 'exam_id', foundIds, true, 50);
+      await deleteInChunks(db, 'mc_practice_solutions', 'exam_id', foundIds, true, 50);
+      await deleteInChunks(db, 'mc_practice_proctor_events', 'exam_id', foundIds, true, 50);
+      await deleteInChunks(db, 'mc_question_reports', 'exam_id', foundIds, true, 50);
+      await deleteInChunks(db, 'mc_practice_attempts', 'exam_id', foundIds, true, 20);
+      await deleteInChunks(db, 'mc_exam_year_shares', 'exam_id', foundIds, true, 50);
+      await deleteInChunks(db, 'mc_exam_questions', 'exam_id', foundIds, true, 50);
+      await deleteInChunks(db, 'mc_legacy_question_codes', 'exam_id', foundIds, true, 50);
+      await deleteInChunks(db, 'mc_exams', 'id', foundIds, false, 50);
+      invalidatePracticeMetadataCache();
+
+      if (questionCodes.length) {
+        try {
+          await deleteInChunks(db, 'mc_question_versions', 'question_code', questionCodes, true, 100);
+          await deleteInChunks(db, 'mc_question_bank', 'question_code', questionCodes, true, 100);
+        } catch {}
+      }
+
+      if (useDrive) {
+        for (let i = 0; i < rows.length; i += 4) {
+          const slice = rows.slice(i, i + 4);
+          await Promise.allSettled(
+            slice.map((ex) =>
+              trashPracticeExamOnDrive({
+                db,
+                env,
+                openDrive: openDrive || configuredDrive,
+                examId: ex.id,
+                driveFolderId: ex._examMeta?.driveFolderId,
+                drivePackFileId: ex._examMeta?.drivePackFileId
+              })
+            )
+          );
+        }
+      }
+
+      return json({ ok: true, deletedExamIds: foundIds, deletedCount: foundIds.length });
     }
 
     if (action === 'delete_draft' || action === 'delete_exam') {
@@ -4503,6 +5302,7 @@ export async function practiceRooms(request, path, { db, actor, session = null, 
       await safeDeleteByExamId('mc_exam_year_shares');
       await safeDeleteByExamId('mc_exam_questions');
       await safeDeleteByExamId('mc_legacy_question_codes');
+      invalidatePracticeMetadataCache(examId);
 
       let delQuery = db.from('mc_exams').delete().eq('id', examId);
       if (action === 'delete_draft') delQuery = delQuery.eq('status', 'draft');
@@ -4656,8 +5456,28 @@ export async function practiceRooms(request, path, { db, actor, session = null, 
     });
 
     const nextStatus = action === 'publish' ? 'published' : 'draft';
-    const opensAt = Number.isSafeInteger(b.opensAt) ? b.opensAt : now;
-    const closesAt = Number.isSafeInteger(b.closesAt) ? b.closesAt : now + 365 * 86400_000;
+    const reqSchedOpen = normalizeOptionalScheduleTs(b.scheduledOpensAt);
+    const reqSchedClose = normalizeOptionalScheduleTs(b.scheduledClosesAt);
+    const scheduledOpensAt =
+      reqSchedOpen !== undefined
+        ? reqSchedOpen
+        : (previousExam?.scheduled_opens_at ?? null);
+    const scheduledClosesAt =
+      reqSchedClose !== undefined
+        ? reqSchedClose
+        : (previousExam?.scheduled_closes_at ?? null);
+    if (scheduledOpensAt && scheduledClosesAt) {
+      demand(
+        scheduledClosesAt > scheduledOpensAt,
+        400,
+        'Thời điểm đóng đề phải sau thời điểm phát hành đề.'
+      );
+    }
+    const opensAt = scheduledOpensAt || (Number.isSafeInteger(b.opensAt) ? b.opensAt : (Number(previousExam?.opens_at) || now));
+    const closesAt =
+      scheduledClosesAt && scheduledClosesAt > opensAt
+        ? scheduledClosesAt
+        : (Number.isSafeInteger(b.closesAt) && b.closesAt > opensAt ? b.closesAt : opensAt + 100 * 365 * 86400_000);
     const updatedAt = previousExam ? Math.max(now, Number(previousExam.updated_at || 0) + 1) : now;
 
     if (useDrive) {
@@ -4676,6 +5496,8 @@ export async function practiceRooms(request, path, { db, actor, session = null, 
         duration_minutes: durationMinutes,
         section_config: EXAM_SECTION_CONFIG[examType] || [],
         status: nextStatus,
+        scheduled_opens_at: scheduledOpensAt,
+        scheduled_closes_at: scheduledClosesAt,
         opens_at: opensAt,
         closes_at: closesAt,
         results_at: opensAt,
@@ -4710,6 +5532,8 @@ export async function practiceRooms(request, path, { db, actor, session = null, 
           ok: true,
           examId,
           status: nextStatus,
+          scheduledOpensAt,
+          scheduledClosesAt,
           questionCount: enrichedQuestions.length,
           structure: structureCheck,
           questions: attachSignedPracticeMediaUrls(packResult.packQuestions, mediaOpts)
@@ -4730,6 +5554,8 @@ export async function practiceRooms(request, path, { db, actor, session = null, 
       duration_minutes: durationMinutes,
       section_config: EXAM_SECTION_CONFIG[examType] || [],
       status: nextStatus,
+      scheduled_opens_at: scheduledOpensAt,
+      scheduled_closes_at: scheduledClosesAt,
       opens_at: opensAt,
       closes_at: closesAt,
       results_at: opensAt,
@@ -4746,6 +5572,8 @@ export async function practiceRooms(request, path, { db, actor, session = null, 
         ok: true,
         examId,
         status: nextStatus,
+        scheduledOpensAt,
+        scheduledClosesAt,
         questionCount: enrichedQuestions.length,
         structure: structureCheck,
         questions: enrichedQuestions
@@ -4802,9 +5630,9 @@ export async function practiceRooms(request, path, { db, actor, session = null, 
     }
 
     demand(method === 'POST', 405);
-    const b = await readJson(request, 262144);
+    const b = await readJson(request, 512000);
     const examId = id(b.examId);
-    const questionId = string(b.questionId, 64);
+    const questionId = string(b.questionId || '', 64, true);
 
     let exam = normalizeExamRow(data(await db.from('mc_exams').select('*').eq('id', examId).maybeSingle()));
     demand(exam, 404, 'Không tìm thấy đề chứa câu hỏi này.');
@@ -4813,14 +5641,17 @@ export async function practiceRooms(request, path, { db, actor, session = null, 
       403,
       'Bạn không có quyền sửa câu hỏi thuộc kho đề này.'
     );
-    exam = await loadExamQuestionsFromDrive(exam, { env, openDrive });
+    exam = await loadDrivePack(exam);
 
     const questions = Array.isArray(exam.questions) ? [...exam.questions] : [];
     const requestedCode = typeof b.questionCode === 'string' ? b.questionCode.trim() : '';
-    let idx = questions.findIndex((q) => q.id === questionId);
-    if (idx < 0 && requestedCode) {
-      idx = questions.findIndex((q) => (q.questionCode || q.question_code) === requestedCode);
-    }
+    const requestedOrder = Number(b.questionOrder) || 0;
+    const match = findQuestionMatchInList(questions, {
+      questionId,
+      questionCode: requestedCode,
+      questionOrder: requestedOrder
+    });
+    const idx = match.index;
     demand(idx >= 0, 404, 'Không tìm thấy câu hỏi trong đề.');
 
     const oldQ = questions[idx];
@@ -4865,30 +5696,43 @@ export async function practiceRooms(request, path, { db, actor, session = null, 
     } else {
       await saveExamAndQuestionVersions(db, { ...exam, questions, updated_at: nextUpdatedAt }, actor, now, editNote, exam.updated_at, access.activeClasses);
     }
+    invalidatePracticeMetadataCache(examId);
 
     // Nếu giáo viên chọn "Chấm lại các bài đã nộp bị ảnh hưởng bởi đáp án câu này"
     let regradedCount = 0;
     if (b.regradeAffectedAttempts) {
       const isDriveExam = exam._examMeta?.storage === 'drive' || useDrive;
+      const fullExamWithUpdated = { ...exam, questions };
       const attRes = await db
         .from('mc_practice_attempts')
         .select('*')
         .eq('exam_id', examId);
       const submittedAttempts = (data(attRes) || []).map(normalizeAttemptRow).filter((a) => a && a.status === 'submitted');
       for (const att of submittedAttempts) {
-        const attQs = Array.isArray(att.attempt_questions) ? [...att.attempt_questions] : [];
-        const aIdx = attQs.findIndex(
-          (aq) => aq.id === updatedQ.id || aq.questionCode === updatedQ.questionCode
+        const rawAttQs = Array.isArray(att.attempt_questions) ? [...att.attempt_questions] : [];
+        const aIdx = rawAttQs.findIndex(
+          (aq) => aq.id === updatedQ.id || (aq.questionCode || aq.question_code) === updatedQ.questionCode
         );
         if (aIdx >= 0) {
+          const origId = rawAttQs[aIdx].id;
+          const origDisplay = rawAttQs[aIdx].displayNumber;
+          const origOrder = rawAttQs[aIdx].order;
           const replacement = isDriveExam ? compactQuestionStub(updatedQ) : updatedQ;
-          attQs[aIdx] = { ...attQs[aIdx], ...replacement, displayNumber: attQs[aIdx].displayNumber };
-          const regraded = gradeAttemptQuestions(attQs, att.responses || {});
+          rawAttQs[aIdx] = {
+            ...rawAttQs[aIdx],
+            ...replacement,
+            id: origId,
+            order: origOrder ?? replacement.order,
+            displayNumber: origDisplay
+          };
+          const hydratedAttQs = hydrateAttemptQuestionsMediaFromExam(fullExamWithUpdated, rawAttQs);
+          const regraded = gradeAttemptQuestions(hydratedAttQs, att.responses || {});
+          const storedAttQs = isDriveExam ? hydratedAttQs.map(compactQuestionStub) : hydratedAttQs;
           await saveAttemptRowToDb(
             db,
             {
               ...att,
-              attempt_questions: attQs,
+              attempt_questions: storedAttQs,
               score: regraded.score,
               max_score: regraded.max,
               results: regraded.results
@@ -4898,10 +5742,56 @@ export async function practiceRooms(request, path, { db, actor, session = null, 
           regradedCount++;
         }
       }
+      if (regradedCount > 0 && d1 && db?._supabase) {
+        scheduleCompactAttemptSync(d1, db._supabase, ctx);
+      }
+    }
+
+    let resolvedReportCount = 0;
+    if (Array.isArray(b.resolveReportIds) && b.resolveReportIds.length > 0) {
+      const targetReportIds = [...new Set(b.resolveReportIds.slice(0, 50).map((rid) => id(rid)))];
+      const autoNote = regradedCount > 0
+        ? `Đã sửa câu hỏi & chấm lại ${regradedCount} bài làm.`
+        : 'Đã kiểm tra và cập nhật câu hỏi.';
+      const resolutionNote = string(b.resolutionNote || autoNote, 2000, true) || autoNote;
+      const repUpd = await db
+        .from('mc_question_reports')
+        .update({
+          status: 'fixed',
+          resolution_note: resolutionNote,
+          resolved_by: actor.uid,
+          resolved_at: now
+        })
+        .eq('exam_id', examId)
+        .in('id', targetReportIds)
+        .select('id');
+      const repUpdatedRows = isMissingSchemaError(repUpd?.error) ? [] : (data(repUpd) || []);
+      resolvedReportCount = repUpdatedRows.length;
+      if (resolvedReportCount < targetReportIds.length) {
+        const remaining = new Set(targetReportIds.filter((tid) => !repUpdatedRows.some((r) => r.id === tid)));
+        const attRes = await db.from('mc_practice_attempts').select('*').eq('exam_id', examId).limit(300);
+        if (!attRes?.error && Array.isArray(attRes.data)) {
+          for (const rawRow of attRes.data) {
+            const norm = normalizeAttemptRow(rawRow);
+            if (!norm || !Array.isArray(norm._questionReports)) continue;
+            let changed = false;
+            const nextReports = norm._questionReports.map((r) => {
+              if (!remaining.has(r.id)) return r;
+              changed = true;
+              resolvedReportCount++;
+              remaining.delete(r.id);
+              return { ...r, status: 'resolved', resolution_note: resolutionNote, resolved_by: actor.uid, resolved_at: now };
+            });
+            if (changed) {
+              await saveAttemptRowToDb(db, { ...norm, _questionReports: nextReports }, { isInsert: false });
+            }
+          }
+        }
+      }
     }
 
     const [signedUpdatedQ] = attachSignedPracticeMediaUrls([updatedQ], mediaOpts);
-    return json({ ok: true, question: signedUpdatedQ || updatedQ, version: nextVersion, regradedCount });
+    return json({ ok: true, question: signedUpdatedQ || updatedQ, version: nextVersion, regradedCount, resolvedReportCount });
   }
 
   // 9. Quản lý Báo lỗi câu hỏi của học sinh: /api/admin/practice/reports
@@ -4910,15 +5800,116 @@ export async function practiceRooms(request, path, { db, actor, session = null, 
     demand(access.isStaff && access.canManageAny, 403, 'Bạn không có quyền quản lý báo lỗi câu hỏi.');
 
     if (method === 'GET') {
+      const sp = new URL(request.url).searchParams;
+      if (sp.get('detail') === '1') {
+        const examId = id(sp.get('examId'));
+        const requestedCode = String(sp.get('questionCode') || '').trim();
+        const requestedQId = String(sp.get('questionId') || '').trim();
+        const requestedOrder = Number(sp.get('questionOrder')) || 0;
+
+        let exam = normalizeExamRow(data(await db.from('mc_exams').select('*').eq('id', examId).maybeSingle()));
+        demand(exam, 404, 'Không tìm thấy đề chứa câu hỏi này.');
+        demand(
+          canManagePracticePool(actor, access.activeClasses, exam.exam_type, exam.target_grade),
+          403,
+          'Bạn không có quyền xem câu hỏi thuộc kho đề này.'
+        );
+        exam = await loadDrivePack(exam);
+        const questions = Array.isArray(exam.questions) ? exam.questions : [];
+        const match = findQuestionMatchInList(questions, {
+          questionId: requestedQId,
+          questionCode: requestedCode,
+          questionOrder: requestedOrder
+        });
+        demand(match.index >= 0 && match.question, 404, 'Không tìm thấy câu hỏi trong đề.');
+
+        const targetQ = match.question;
+        const [signedQ] = attachSignedPracticeMediaUrls([targetQ], { env, requestUrl: request.url, actor, session });
+        const targetCode = targetQ.questionCode || targetQ.question_code || requestedCode;
+
+        const attemptIdsParam = String(sp.get('attemptIds') || '')
+          .split(',')
+          .map((s) => s.trim())
+          .filter((s) => /^[A-Za-z0-9_-]{4,128}$/.test(s))
+          .slice(0, 30);
+
+        const attemptIds = new Set(attemptIdsParam);
+        if (targetCode) {
+          try {
+            const repRes = await db
+              .from('mc_question_reports')
+              .select('attempt_id')
+              .eq('exam_id', examId)
+              .eq('question_code', targetCode)
+              .limit(30);
+            if (!repRes?.error && Array.isArray(repRes.data)) {
+              for (const r of repRes.data) {
+                if (r?.attempt_id) attemptIds.add(r.attempt_id);
+              }
+            }
+          } catch {}
+        }
+
+        const attemptResponses = {};
+        if (attemptIds.size > 0) {
+          try {
+            const attRes = await db
+              .from('mc_practice_attempts')
+              .select('*')
+              .eq('exam_id', examId)
+              .in('id', [...attemptIds].slice(0, 30));
+            if (!attRes?.error && Array.isArray(attRes.data)) {
+              for (const rawAtt of attRes.data) {
+                const normAtt = normalizeAttemptRow(rawAtt);
+                if (!normAtt) continue;
+                const respMap = normAtt.responses && typeof normAtt.responses === 'object' ? normAtt.responses : {};
+                let respVal = respMap[targetQ.id];
+                if (respVal === undefined && Array.isArray(normAtt.attempt_questions)) {
+                  const attQ = normAtt.attempt_questions.find(
+                    (aq) => aq && ((aq.questionCode || aq.question_code) === targetCode || aq.id === targetQ.id)
+                  );
+                  if (attQ?.id && respMap[attQ.id] !== undefined) {
+                    respVal = respMap[attQ.id];
+                  }
+                }
+                if (respVal !== undefined) {
+                  attemptResponses[normAtt.id] = respVal;
+                }
+              }
+            }
+          } catch {}
+        }
+
+        return json({
+          exam: {
+            id: exam.id,
+            title: exam.title,
+            examType: String(exam.exam_type || 'thptqg').toLowerCase(),
+            examCode: exam.exam_code || '',
+            targetGrade: Number(exam.target_grade) || 12,
+            totalQuestions: questions.length
+          },
+          questionIndex: match.index,
+          questionNumber: match.index + 1,
+          question: signedQ || targetQ,
+          attemptResponses
+        });
+      }
+
       let reports = [];
       {
         const repRes = await db
           .from('mc_question_reports')
           .select('*')
           .order('created_at', { ascending: false })
-          .limit(100);
+          .limit(200);
         const repRows = isMissingSchemaError(repRes?.error) ? [] : (data(repRes) || []);
-        reports = repRows.map(r => ({ ...r, note: r.description, status: r.status === 'fixed' ? 'resolved' : r.status === 'rejected' ? 'dismissed' : 'open' }));
+        reports = repRows.map((r) => ({
+          ...r,
+          category: r.category || 'other',
+          note: r.description,
+          status: mapReportStatusToClient(r.status)
+        }));
       }
       try {
         let attQuery = db
@@ -4936,18 +5927,112 @@ export async function practiceRooms(request, path, { db, actor, session = null, 
                 ? rawRow.responses._questionReports
                 : [];
             for (const r of list) {
-              if (!reports.some((x) => x.id === r.id)) reports.push(r);
+              if (!reports.some((x) => x.id === r.id)) {
+                reports.push({
+                  ...r,
+                  category: r.category || 'other',
+                  note: r.note || r.description || '',
+                  status: mapReportStatusToClient(r.status)
+                });
+              }
             }
           }
         }
       } catch {}
-      reports.sort((a, b) => (Number(b.created_at) || 0) - (Number(a.created_at) || 0));
-      return json({ items: reports });
+
+      const examIds = [...new Set(reports.map((r) => r.exam_id).filter(Boolean))];
+      const uids = [...new Set(reports.flatMap((r) => [r.reported_by, r.resolved_by]).filter(Boolean))];
+      const examsMap = new Map();
+      const accountsMap = new Map();
+
+      if (examIds.length > 0) {
+        try {
+          const exRes = await db
+            .from('mc_exams')
+            .select('id,title,exam_code,exam_type,target_grade,status,questions')
+            .in('id', examIds.slice(0, 200));
+          const exRows = isMissingSchemaError(exRes?.error) ? [] : (data(exRes) || []);
+          for (const rawEx of exRows) {
+            const normEx = normalizeExamRow(rawEx);
+            if (normEx) examsMap.set(normEx.id, normEx);
+          }
+        } catch {}
+      }
+
+      if (uids.length > 0) {
+        try {
+          const accRes = await db
+            .from('mc_accounts')
+            .select('uid,display_name,student_code')
+            .in('uid', uids.slice(0, 200));
+          const accRows = isMissingSchemaError(accRes?.error) ? [] : (data(accRes) || []);
+          for (const acc of accRows) {
+            if (acc?.uid) accountsMap.set(acc.uid, acc);
+          }
+        } catch {}
+      }
+
+      const enriched = [];
+      for (const r of reports) {
+        const ex = r.exam_id ? examsMap.get(r.exam_id) : null;
+        if (ex && !canManagePracticePool(actor, access.activeClasses, ex.exam_type, ex.target_grade)) {
+          continue;
+        }
+        if (!ex && !isAdmin(actor)) continue;
+        const qs = Array.isArray(ex?.questions) ? ex.questions : [];
+        const match = findQuestionMatchInList(qs, {
+          questionCode: r.question_code,
+          questionOrder: Number(r.question_order) || 0
+        });
+        const questionNumber = match.index >= 0 ? match.index + 1 : (Number(r.question_order) || null);
+        const repAcc = r.reported_by ? accountsMap.get(r.reported_by) : null;
+        const resAcc = r.resolved_by ? accountsMap.get(r.resolved_by) : null;
+        enriched.push({
+          ...r,
+          examTitle: ex?.title || (r.exam_id ? `Đề ${r.exam_id}` : 'Không rõ đề'),
+          examCode: ex?.exam_code || '',
+          examType: ex ? String(ex.exam_type || 'thptqg').toLowerCase() : 'thptqg',
+          targetGrade: ex ? Number(ex.target_grade) || 12 : null,
+          questionId: match.question?.id || null,
+          questionIndex: match.index >= 0 ? match.index : null,
+          questionNumber,
+          section: match.question?.section || null,
+          subject: match.question?.subject || '',
+          questionType: match.question?.type || '',
+          reporterName: repAcc?.display_name || r.reported_by || 'Học sinh',
+          reporterStudentCode: repAcc?.student_code || '',
+          resolverName: resAcc?.display_name || ''
+        });
+      }
+
+      enriched.sort((a, b) => (Number(b.created_at) || 0) - (Number(a.created_at) || 0));
+      let openCount = 0;
+      let resolvedCount = 0;
+      let dismissedCount = 0;
+      for (const item of enriched) {
+        if (item.status === 'resolved') resolvedCount++;
+        else if (item.status === 'dismissed') dismissedCount++;
+        else openCount++;
+      }
+
+      return json({
+        items: enriched,
+        summary: {
+          openCount,
+          resolvedCount,
+          dismissedCount,
+          totalCount: enriched.length
+        }
+      });
     }
 
     demand(method === 'POST', 405);
     const b = await readJson(request, 16384);
-    const reportId = id(b.reportId);
+    const rawIds = Array.isArray(b.reportIds) && b.reportIds.length > 0
+      ? b.reportIds.slice(0, 50)
+      : [b.reportId];
+    const targetIds = [...new Set(rawIds.map((rid) => id(rid)))];
+    demand(targetIds.length > 0, 400, 'Thiếu mã báo lỗi.');
     const status = ['resolved', 'dismissed', 'open'].includes(b.status) ? b.status : 'resolved';
     const resolutionNote = string(b.resolutionNote || '', 2000, true);
 
@@ -4960,37 +6045,42 @@ export async function practiceRooms(request, path, { db, actor, session = null, 
         resolved_by: actor.uid,
         resolved_at: now
       })
-      .eq('id', reportId).select('id');
+      .in('id', targetIds)
+      .select('id');
 
     const updatedReports = isMissingSchemaError(updRes?.error) ? [] : (data(updRes) || []);
-    if (!updatedReports.length) {
+    const updatedSet = new Set(updatedReports.map((r) => r.id));
+    if (updatedSet.size < targetIds.length) {
+      const remaining = new Set(targetIds.filter((tid) => !updatedSet.has(tid)));
       const attRes = await db.from('mc_practice_attempts').select('*').limit(300);
-      let found = false;
       if (!attRes.error && Array.isArray(attRes.data)) {
         for (const rawRow of attRes.data) {
           const norm = normalizeAttemptRow(rawRow);
           if (norm && Array.isArray(norm._questionReports)) {
-            const idx = norm._questionReports.findIndex((r) => r.id === reportId);
-            if (idx >= 0) {
-              const nextReports = [...norm._questionReports];
-              nextReports[idx] = {
-                ...nextReports[idx],
+            let changed = false;
+            const nextReports = norm._questionReports.map((r) => {
+              if (!remaining.has(r.id)) return r;
+              changed = true;
+              updatedSet.add(r.id);
+              remaining.delete(r.id);
+              return {
+                ...r,
                 status,
                 resolution_note: resolutionNote,
                 resolved_by: actor.uid,
                 resolved_at: now
               };
+            });
+            if (changed) {
               await saveAttemptRowToDb(db, { ...norm, _questionReports: nextReports }, { isInsert: false });
-              found = true;
-              break;
             }
           }
         }
       }
-      demand(found, 404, 'Không tìm thấy báo lỗi.');
+      demand(updatedSet.size > 0, 404, 'Không tìm thấy báo lỗi.');
     }
 
-    return json({ ok: true, reportId, status });
+    return json({ ok: true, reportId: targetIds[0], updatedIds: [...updatedSet], status });
   }
 
   return null;

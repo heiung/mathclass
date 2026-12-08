@@ -28,7 +28,7 @@ function createNoticeDb(overrides = {}) {
     ],
     mc_accounts: [
       { uid: 'admin-1', display_name: 'Quản trị viên Hệ thống', email: 'admin@example.com', roles: ['admin', 'assistant'], status: 'active' },
-      { uid: 'teacher-1', display_name: 'GV. Nguyễn Minh Anh', email: 'teacher@example.invalid', roles: ['teacher'], status: 'active' },
+      { uid: 'teacher-1', display_name: 'Giáo viên phụ trách', email: 'teacher@example.invalid', roles: ['teacher'], status: 'active' },
       { uid: 'assistant-1', display_name: 'Trợ giảng Minh', email: 'assistant@example.invalid', roles: ['assistant'], status: 'active' },
       { uid: 'stu-1', display_name: 'Nguyễn Minh Quân', email: 'QUAN@example.invalid', roles: ['student'], status: 'active' },
       { uid: 'stu-2', display_name: 'Trần Thảo Linh <12A>', email: 'linh@example.invalid', roles: ['student'], status: 'active' },
@@ -97,7 +97,7 @@ test('class_notice template strips metadata prefix, renders safe HTML, and fits 
     class_name: 'Lớp 12A',
     notice_title: 'Lịch học bù Chuyên đề Nguyên hàm – Tích phân rất quan trọng'.repeat(4),
     notice_body: `[[mc-notice:cat=important|pin=1]]\n${longBody}`,
-    sender_name: 'GV. Nguyễn Minh Anh',
+    sender_name: 'Giáo viên phụ trách',
     posted_at: '19:10 16/11/2026'
   });
 
@@ -118,7 +118,7 @@ test('the mail gateway accepts the complete longest notice with HTML escaping', 
   const text = '&'.repeat(19960) + ' KẾT THÚC';
   const mail = templates.renderNotification('class_notice', {
     student_name: 'Minh', class_name: 'Lớp 6', notice_title: 'Thông báo', notice_body: text,
-    sender_name: 'GV. Nguyễn Minh Anh', posted_at: '16/11/2026'
+    sender_name: 'Giáo viên phụ trách', posted_at: '16/11/2026'
   });
   assert.ok(mail.body.includes(text));
   assert.ok(mail.htmlBody.includes('&amp;'.repeat(19960) + ' KẾT THÚC'));
@@ -138,10 +138,10 @@ test('notice email includes its scope, author, time, attachment names and class 
   const mail = templates.renderNotification('class_notice', {
     student_name: 'Minh', class_name: 'Lớp 6A', class_id: 'class-6a',
     notice_title: 'Lịch học mới', notice_body: '[[mc-notice:cat=schedule|pin=1]]\nHọc bù vào thứ Bảy.\nMang theo vở.',
-    sender_name: 'GV. Nguyễn Minh Anh', posted_at: '20:00 16/11/2026',
+    sender_name: 'Giáo viên phụ trách', posted_at: '20:00 16/11/2026',
     attachments: [{name: 'Lịch <mới>.png', type: 'image/png'}, {name: 'Bài giảng.mp4', type: 'video/mp4'}]
   });
-  for (const value of ['Lớp 6A', 'GV. Nguyễn Minh Anh', '20:00 16/11/2026', 'Lịch học mới', 'Học bù vào thứ Bảy.', 'Lịch <mới>.png', 'Bài giảng.mp4']) assert.ok(mail.body.includes(value));
+  for (const value of ['Lớp 6A', 'Giáo viên phụ trách', '20:00 16/11/2026', 'Lịch học mới', 'Học bù vào thứ Bảy.', 'Lịch <mới>.png', 'Bài giảng.mp4']) assert.ok(mail.body.includes(value));
   assert.ok(mail.htmlBody.includes('Lịch &lt;mới&gt;.png'));
   assert.ok(mail.htmlBody.includes('Bài giảng.mp4'));
   assert.ok(mail.htmlBody.includes('Học bù vào thứ Bảy.<br>Mang theo vở.'));
@@ -151,7 +151,7 @@ test('notice email includes its scope, author, time, attachment names and class 
 test('adding a class notice by admin, teacher, or authorized assistant delivers email to active class students via Code.gs', async t => {
   const actors = [
     { uid: 'admin-1', name: 'Quản trị viên Hệ thống', status: 'active', roles: ['admin'], memberships: [] },
-    { uid: 'teacher-1', name: 'GV. Nguyễn Minh Anh', status: 'active', roles: ['teacher'], memberships: [{ class_id: 'class-12a', member_role: 'teacher' }] },
+    { uid: 'teacher-1', name: 'Giáo viên phụ trách', status: 'active', roles: ['teacher'], memberships: [{ class_id: 'class-12a', member_role: 'teacher' }] },
     { uid: 'assistant-1', name: 'Trợ giảng Minh', status: 'active', roles: ['assistant'], memberships: [{ class_id: 'class-12a', member_role: 'assistant', permissions: ['notices.write'] }] }
   ];
 

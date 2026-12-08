@@ -8,7 +8,7 @@ const verifiedTokenCache = new Map();
 const inFlightVerifications = new Map();
 let invalidationVersion = 0;
 export const FIREBASE_CACHE_TTL_MS = 60_000;
-export const FIREBASE_CACHE_MAX_ENTRIES = 2000;
+export const FIREBASE_CACHE_MAX_ENTRIES = 5000;
 
 export function invalidateFirebaseIdentityCache(uid) {
   if (typeof uid !== 'string' || !uid) return;

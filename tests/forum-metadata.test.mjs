@@ -159,7 +159,7 @@ test('computeForumStats & sortAndFilterForumPosts compute metrics and filter acc
     {
       id: 'p-pin',
       author_uid: 'tea-1',
-      author_name: 'GV. Nguyễn Minh Anh',
+      author_name: 'Giáo viên phụ trách',
       title: 'Quy ước nộp bài buổi 4',
       body: 'Các em chụp rõ bài làm',
       category: 'lesson',
@@ -210,9 +210,9 @@ test('computeForumStats & sortAndFilterForumPosts compute metrics and filter acc
 test('Static CSP & stylesheet alignment: zero inline styles and key Forum 2.0 classes exist', async () => {
   const root = process.cwd();
   const [forumClient, appClient, css] = await Promise.all([
-    fs.readFile(path.join(root, 'src', 'features', 'forum', 'forum-workspace.mjs'), 'utf8'),
-    fs.readFile(path.join(root, 'src', 'app', 'app.js'), 'utf8'),
-    fs.readFile(path.join(root, 'src', 'styles', 'app.css'), 'utf8')
+    fs.readFile(path.join(root, 'src/features/forum/forum-workspace.mjs'), 'utf8'),
+    fs.readFile(path.join(root, 'src/app/app.js'), 'utf8'),
+    fs.readFile(path.join(root, 'src/styles/app.css'), 'utf8')
   ]);
 
   for (const [label, src] of [['src/features/forum/forum-workspace.mjs', forumClient], ['src/app/app.js', appClient]]) {

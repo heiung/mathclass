@@ -2,12 +2,13 @@
 // Giao diện Phòng luyện 3 Giai đoạn (THPTQG · HSA · TSA) & Hệ thống Đăng tải Đề Word (.docx)
 // Thương hiệu: Trung tâm bồi dưỡng Toán ([MC]) — 100% Light Mode
 import { withBasePath } from '../../lib/base-path.mjs';
-import { parseForumMath, renderForumFormula } from '../forum/forum-math.mjs';
+import { parseForumMath, renderForumFormula, sanitizeLegacyForumText } from '../forum/forum-math.mjs';
 import { tryRenderVariationOrSignTable } from '../../components/math-variation-table.mjs';
 import { createQuestionMathEditor } from './question-math-editor.mjs';
 import { createActionMenu } from '../../components/action-menu.mjs';
 import { invalidateOpsPracticeStatsCache } from '../notices/notices-workspace.mjs';
 import { parseWordExamFiles, groupBulkExamSourceFiles, extractBulkExamNumber, normalizeCommandTag } from '../../../shared/word-exam-parser.mjs';
+import { parseHsaPdfExamFiles, isPdfFileName, classifyHsaPdfFileName, applySolutionQuestionToExamQuestion } from '../../../shared/hsa-pdf-exam-parser.mjs';
 import { missingPracticeImageIds, practiceImageSource, restorePracticeImages } from '../../../shared/practice-media.mjs';
 import { HSA_COMBINATIONS, checkExamStructure } from '../../../worker/questions.mjs';
 import {
@@ -26,8 +27,28 @@ import {
   openAiExamGuideModal
 } from './word-exam-ai-guide.mjs';
 
-function formatExamTitleDisplay(rawTitle = '') {
-  return String(rawTitle || '').replace(/^\s*\[MC\]\s*/i, '').trim();
+export function formatExamTitleDisplay(rawTitle = '') {
+  return String(rawTitle || '').trim();
+}
+
+export function sanitizeQuestionMathFields(q) {
+  if (!q || typeof q !== 'object') return q;
+  const copy = { ...q };
+  for (const key of ['prompt', 'solution', 'passageContent']) {
+    if (typeof copy[key] === 'string') copy[key] = sanitizeLegacyForumText(copy[key]);
+  }
+  for (const key of ['options', 'statements', 'cards']) {
+    if (Array.isArray(copy[key])) {
+      copy[key] = copy[key].map((item) =>
+        typeof item === 'string'
+          ? sanitizeLegacyForumText(item)
+          : item && typeof item === 'object' && typeof item.text === 'string'
+            ? { ...item, text: sanitizeLegacyForumText(item.text) }
+            : item
+      );
+    }
+  }
+  return copy;
 }
 
 function pctStep(pct, minNonZero = 5) {
@@ -63,7 +84,7 @@ const SECTION_LABELS = {
   },
   hsa: {
     all: 'Đề tổng hợp 3 phần HSA',
-    part_1: 'Phần 1: Tư duy Định lượng (Toán học & Xử lý số liệu)',
+    part_1: 'Phần 1: Tư duy Định lượng',
     part_2: 'Phần 2: Tư duy Định tính (Ngôn ngữ - Văn học)',
     part_3: 'Phần 3: Khoa học / Tiếng Anh'
   },
@@ -315,6 +336,12 @@ function createDocMetaIcon() {
 
 const PRACTICE_UI_SVGS = {
   arrowLeft: '<line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/>',
+  chevronLeft: '<polyline points="15 18 9 12 15 6"/>',
+  chevronRight: '<polyline points="9 18 15 12 9 6"/>',
+  chevronUp: '<polyline points="18 15 12 9 6 15"/>',
+  chevronDown: '<polyline points="6 9 12 15 18 9"/>',
+  check: '<polyline points="20 6 9 17 4 12"/>',
+  search: '<circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>',
   layers: '<polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/>',
   fileText: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/>',
   folder: '<path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>',
@@ -325,9 +352,45 @@ const PRACTICE_UI_SVGS = {
     '<path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/>',
   uploadCloud: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><path d="M12 18v-6"/><polyline points="9 15 12 12 15 15"/>',
   trash: '<polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/>',
+  calendar: '<rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15.5 14"/>',
   filter: '<line x1="4" y1="6" x2="20" y2="6"/><line x1="7" y1="12" x2="17" y2="12"/><line x1="10" y1="18" x2="14" y2="18"/>',
-  download: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>'
+  download: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>',
+  minus: '<line x1="5" y1="12" x2="19" y2="12"/>',
+  caretDown: '<path d="M7 10l5 5 5-5H7z" fill="currentColor" stroke="none"/>'
 };
+
+function timestampToDatetimeLocalValue(ts) {
+  const n = Number(ts);
+  if (!Number.isFinite(n) || n <= 0) return '';
+  const d = new Date(n);
+  if (Number.isNaN(d.getTime())) return '';
+  const pad = (v) => String(v).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function parseDatetimeLocalValue(raw) {
+  const str = String(raw || '').trim();
+  if (!str) return null;
+  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?$/.exec(str);
+  if (!m) return NaN;
+  const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4]), Number(m[5]), Number(m[6] || 0), 0);
+  const ms = d.getTime();
+  return Number.isSafeInteger(ms) ? ms : NaN;
+}
+
+function formatScheduleShortVi(ts) {
+  const n = Number(ts);
+  if (!Number.isFinite(n) || n <= 0) return '';
+  const d = new Date(n);
+  if (Number.isNaN(d.getTime())) return '';
+  const pad = (v) => String(v).padStart(2, '0');
+  const nowYear = new Date().getFullYear();
+  const datePart = d.getFullYear() === nowYear
+    ? `${pad(d.getDate())}/${pad(d.getMonth() + 1)}`
+    : `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()}`;
+  return `${pad(d.getHours())}:${pad(d.getMinutes())} ${datePart}`;
+}
 
 function uiIcon(name, size = 16) {
   const paths = PRACTICE_UI_SVGS[name];
@@ -495,6 +558,402 @@ function openDeleteExamConfirmModal(examSummary, onConfirmDelete) {
   document.addEventListener('keydown', onKeyDown);
   document.body.append(backdrop);
   closeBtn.focus();
+}
+
+function openBulkDeleteExamsConfirmModal(examsToDelete, onConfirmDelete) {
+  const list = Array.isArray(examsToDelete) ? examsToDelete : [];
+  if (!list.length) return;
+  let busy = false;
+  const titleId = `mc-bulk-delete-title-${Date.now()}`;
+  const errorBox = h('p', { class: 'form-error', role: 'alert', hidden: true });
+  const confirmBtn = h('button', { type: 'button', class: 'mc-btn mc-btn-danger' }, `Xóa vĩnh viễn ${list.length} đề`);
+  const cancelBtn = h('button', { type: 'button', class: 'mc-btn mc-btn-outline' }, 'Hủy');
+  const closeBtn = h('button', { type: 'button', class: 'mc-modal-close', 'aria-label': 'Đóng hộp thoại' }, '×');
+
+  const cleanupAndClose = () => {
+    if (busy) return;
+    document.removeEventListener('keydown', onKeyDown);
+    backdrop.remove();
+  };
+  const onKeyDown = (event) => {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      cleanupAndClose();
+    }
+  };
+  closeBtn.onclick = cleanupAndClose;
+  cancelBtn.onclick = cleanupAndClose;
+
+  confirmBtn.onclick = async () => {
+    if (busy) return;
+    busy = true;
+    confirmBtn.disabled = true;
+    cancelBtn.disabled = true;
+    closeBtn.disabled = true;
+    confirmBtn.textContent = `Đang xóa (0/${list.length})...`;
+    errorBox.hidden = true;
+    errorBox.textContent = '';
+    try {
+      await onConfirmDelete((doneCount, totalCount) => {
+        confirmBtn.textContent = `Đang xóa (${doneCount}/${totalCount})...`;
+      });
+      busy = false;
+      cleanupAndClose();
+    } catch (err) {
+      busy = false;
+      confirmBtn.disabled = false;
+      cancelBtn.disabled = false;
+      closeBtn.disabled = false;
+      confirmBtn.textContent = `Xóa vĩnh viễn ${list.length} đề`;
+      errorBox.textContent = err?.message || 'Không thể xóa các đề đã chọn. Vui lòng thử lại.';
+      errorBox.hidden = false;
+    }
+  };
+
+  const previewList = h(
+    'ul',
+    { class: 'mc-bulk-delete-preview-list' },
+    ...list.map((ex) =>
+      h(
+        'li',
+        { class: 'mc-bulk-delete-preview-item' },
+        h('strong', { text: ex.examCode ? `Đề ${ex.examCode}` : 'Bộ đề' }),
+        h('span', { text: formatExamTitleDisplay(ex.title) || ex.id })
+      )
+    )
+  );
+
+  const card = h(
+    'div',
+    {
+      class: 'mc-modal-card mc-delete-confirm-modal',
+      role: 'dialog',
+      'aria-modal': 'true',
+      'aria-labelledby': titleId,
+      onclick: (e) => e.stopPropagation()
+    },
+    h(
+      'div',
+      { class: 'mc-modal-header' },
+      h('h3', { id: titleId, text: `Xóa ${list.length} đề thi đã chọn` }),
+      closeBtn
+    ),
+    h('p', {
+      class: 'mc-modal-sub',
+      text: 'Xóa vĩnh viễn các đề thi dưới đây cùng toàn bộ bài làm, báo lỗi và tài liệu chữa đề liên quan. Không thể khôi phục.'
+    }),
+    previewList,
+    errorBox,
+    h('div', { class: 'mc-modal-footer' }, cancelBtn, confirmBtn)
+  );
+
+  const backdrop = h(
+    'div',
+    {
+      class: 'mc-modal-backdrop',
+      onclick: cleanupAndClose
+    },
+    card
+  );
+
+  document.addEventListener('keydown', onKeyDown);
+  document.body.append(backdrop);
+  closeBtn.focus();
+}
+
+function openExamScheduleModal(examSummary, { api, status, onSaved }) {
+  let busy = false;
+  const titleId = `mc-schedule-modal-title-${Date.now()}`;
+  const errorBox = h('p', { class: 'form-error', role: 'alert', hidden: true });
+  const closeBtn = h('button', { type: 'button', class: 'mc-modal-close', 'aria-label': 'Đóng hộp thoại' }, '×');
+  const cancelBtn = h('button', { type: 'button', class: 'mc-btn mc-btn-outline' }, 'Hủy');
+  const saveBtn = h('button', { type: 'button', class: 'mc-btn mc-btn-primary' }, 'Lưu lịch hẹn');
+
+  const openInputId = `sched-modal-open-${Date.now()}`;
+  const closeInputId = `sched-modal-close-${Date.now()}`;
+  const openInput = h('input', {
+    id: openInputId,
+    type: 'datetime-local',
+    class: 'mc-input',
+    value: timestampToDatetimeLocalValue(examSummary?.scheduledOpensAt ?? examSummary?.scheduled_opens_at ?? null)
+  });
+  const closeInput = h('input', {
+    id: closeInputId,
+    type: 'datetime-local',
+    class: 'mc-input',
+    value: timestampToDatetimeLocalValue(examSummary?.scheduledClosesAt ?? examSummary?.scheduled_closes_at ?? null)
+  });
+
+  const isDraft = examSummary?.status === 'draft';
+  const publishIfDraftCheckbox = isDraft
+    ? h('input', { type: 'checkbox', checked: true })
+    : null;
+
+  const cleanupAndClose = () => {
+    if (busy) return;
+    document.removeEventListener('keydown', onKeyDown);
+    backdrop.remove();
+  };
+  const onKeyDown = (event) => {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      cleanupAndClose();
+    }
+  };
+  closeBtn.onclick = cleanupAndClose;
+  cancelBtn.onclick = cleanupAndClose;
+
+  const submitSchedule = async ({ opensAtOverride, closesAtOverride, forcePublish = false } = {}) => {
+    if (busy) return;
+    const parsedOpen = opensAtOverride !== undefined ? opensAtOverride : parseDatetimeLocalValue(openInput.value);
+    const parsedClose = closesAtOverride !== undefined ? closesAtOverride : parseDatetimeLocalValue(closeInput.value);
+    if (Number.isNaN(parsedOpen) || Number.isNaN(parsedClose)) {
+      errorBox.textContent = 'Định dạng ngày giờ không hợp lệ.';
+      errorBox.hidden = false;
+      return;
+    }
+    if (parsedOpen && parsedClose && parsedClose <= parsedOpen) {
+      errorBox.textContent = 'Thời điểm đóng đề phải sau thời điểm phát hành đề.';
+      errorBox.hidden = false;
+      return;
+    }
+    busy = true;
+    saveBtn.disabled = true;
+    cancelBtn.disabled = true;
+    closeBtn.disabled = true;
+    saveBtn.textContent = 'Đang lưu...';
+    errorBox.hidden = true;
+    try {
+      await api('/api/admin/practice/exams', {
+        method: 'POST',
+        body: {
+          action: 'update_schedule',
+          examId: examSummary.id,
+          scheduledOpensAt: parsedOpen,
+          scheduledClosesAt: parsedClose,
+          publishIfDraft: Boolean(forcePublish || publishIfDraftCheckbox?.checked),
+          allowPartialStructure: true
+        }
+      });
+      busy = false;
+      cleanupAndClose();
+      status(
+        parsedOpen && parsedOpen > Date.now()
+          ? `Đã hẹn giờ phát hành đề lúc ${formatScheduleShortVi(parsedOpen)}.`
+          : parsedClose
+            ? `Đã cập nhật lịch đóng đề lúc ${formatScheduleShortVi(parsedClose)}.`
+            : 'Đã cập nhật lịch mở / đóng đề thi.',
+        false,
+        'success'
+      );
+      if (typeof onSaved === 'function') await onSaved();
+    } catch (err) {
+      busy = false;
+      saveBtn.disabled = false;
+      cancelBtn.disabled = false;
+      closeBtn.disabled = false;
+      saveBtn.textContent = 'Lưu lịch hẹn';
+      errorBox.textContent = err?.message || 'Không lưu được lịch mở / đóng đề.';
+      errorBox.hidden = false;
+    }
+  };
+
+  saveBtn.onclick = () => submitSchedule();
+
+  const card = h(
+    'div',
+    {
+      class: 'mc-modal-card mc-schedule-modal',
+      role: 'dialog',
+      'aria-modal': 'true',
+      'aria-labelledby': titleId,
+      onclick: (e) => e.stopPropagation()
+    },
+    h(
+      'div',
+      { class: 'mc-modal-header' },
+      h('h3', { id: titleId, text: 'Hẹn giờ phát hành & đóng đề' }),
+      closeBtn
+    ),
+    h('p', { class: 'mc-delete-confirm-title', text: formatExamTitleDisplay(examSummary?.title) || 'Đề thi đã chọn' }),
+    h(
+      'div',
+      { class: 'mc-schedule-field-group' },
+      h(
+        'div',
+        { class: 'mc-field-label' },
+        h('label', { class: 'mc-schedule-label', for: openInputId, text: 'Thời điểm phát hành / mở đề (để trống = mở ngay)' }),
+        h(
+          'div',
+          { class: 'mc-schedule-input-row' },
+          openInput,
+          h(
+            'button',
+            {
+              type: 'button',
+              class: 'mc-btn mc-btn-outline mc-schedule-clear-btn',
+              onclick: () => {
+                openInput.value = '';
+              }
+            },
+            'Mở ngay'
+          )
+        )
+      ),
+      h(
+        'div',
+        { class: 'mc-field-label' },
+        h('label', { class: 'mc-schedule-label', for: closeInputId, text: 'Thời điểm đóng đề (để trống = không giới hạn)' }),
+        h(
+          'div',
+          { class: 'mc-schedule-input-row' },
+          closeInput,
+          h(
+            'button',
+            {
+              type: 'button',
+              class: 'mc-btn mc-btn-outline mc-schedule-clear-btn',
+              onclick: () => {
+                closeInput.value = '';
+              }
+            },
+            'Không đóng'
+          )
+        )
+      ),
+      publishIfDraftCheckbox
+        ? h(
+            'label',
+            { class: 'mc-inline-check' },
+            publishIfDraftCheckbox,
+            h('span', { text: 'Tự động chuyển từ Bản nháp sang Phát hành theo lịch này' })
+          )
+        : null
+    ),
+    errorBox,
+    h('div', { class: 'mc-modal-footer' }, cancelBtn, saveBtn)
+  );
+
+  const backdrop = h(
+    'div',
+    {
+      class: 'mc-modal-backdrop',
+      onclick: cleanupAndClose
+    },
+    card
+  );
+
+  document.addEventListener('keydown', onKeyDown);
+  document.body.append(backdrop);
+  openInput.focus();
+}
+
+function openUploadInterruptConfirmModal({
+  title = 'Dừng quá trình đang chạy?',
+  subtitle = '',
+  detailLines = [],
+  stayLabel = 'Tiếp tục',
+  pauseLabel = null,
+  closeLabel = 'Dừng & Đóng',
+  onStay = null,
+  onPause = null,
+  onConfirmClose = null
+}) {
+  const titleId = `mc-interrupt-title-${Date.now()}`;
+  const closeDialog = (invokeStay = false) => {
+    document.removeEventListener('keydown', onKeyDown);
+    backdrop.remove();
+    if (invokeStay && typeof onStay === 'function') onStay();
+  };
+  const onKeyDown = (event) => {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      closeDialog(true);
+    }
+  };
+
+  const closeBtn = h('button', {
+    type: 'button',
+    class: 'mc-modal-close',
+    'aria-label': 'Quay lại cửa sổ đang chạy',
+    onclick: () => closeDialog(true),
+    text: '×'
+  });
+
+  const stayBtn = h('button', {
+    type: 'button',
+    class: 'mc-btn mc-btn-outline',
+    'data-interrupt-stay': '1',
+    onclick: () => closeDialog(true),
+    text: stayLabel
+  });
+
+  const pauseBtn = pauseLabel
+    ? h('button', {
+        type: 'button',
+        class: 'mc-btn mc-btn-outline',
+        'data-interrupt-pause': '1',
+        onclick: () => {
+          closeDialog(false);
+          if (typeof onPause === 'function') onPause();
+        },
+        text: pauseLabel
+      })
+    : null;
+
+  const confirmCloseBtn = h('button', {
+    type: 'button',
+    class: 'mc-btn mc-btn-danger',
+    'data-interrupt-close': '1',
+    onclick: () => {
+      closeDialog(false);
+      if (typeof onConfirmClose === 'function') onConfirmClose();
+    },
+    text: closeLabel
+  });
+
+  const detailsBox = Array.isArray(detailLines) && detailLines.length
+    ? h(
+        'ul',
+        { class: 'mc-interrupt-detail-list' },
+        ...detailLines.map((line) => h('li', { text: line }))
+      )
+    : null;
+
+  const card = h(
+    'div',
+    {
+      class: 'mc-modal-card mc-interrupt-confirm-modal',
+      role: 'dialog',
+      'aria-modal': 'true',
+      'aria-labelledby': titleId,
+      onclick: (e) => e.stopPropagation()
+    },
+    h(
+      'div',
+      { class: 'mc-modal-header' },
+      h('h3', { id: titleId, text: title }),
+      closeBtn
+    ),
+    subtitle ? h('p', { class: 'mc-modal-sub', text: subtitle }) : null,
+    detailsBox,
+    h('div', { class: 'mc-modal-footer mc-interrupt-actions' }, stayBtn, pauseBtn, confirmCloseBtn)
+  );
+
+  const backdrop = h(
+    'div',
+    {
+      class: 'mc-modal-backdrop mc-confirm-layer',
+      onclick: () => closeDialog(true)
+    },
+    card
+  );
+
+  document.addEventListener('keydown', onKeyDown);
+  document.body.append(backdrop);
+  stayBtn.focus();
+  return { close: () => closeDialog(false), backdrop };
 }
 
 const COMPACT_PRACTICE_MEDIA = '(max-width: 1024px), (hover: none) and (pointer: coarse)';
@@ -830,30 +1289,61 @@ export function renderSafeTableElement(tableHtml, mediaList = [], renderedMediaI
 export function openPracticeImageLightbox(src, altText = 'Hình minh họa câu hỏi') {
   if (!src) return;
   const prevActive = document.activeElement;
-  let zoomed = false;
+  const ZOOM_STEPS = [50, 75, 100, 125, 150, 175, 200, 250, 300, 400];
+  const QUICK_ZOOM_PERCENT = 175;
+  const MIN_ZOOM = ZOOM_STEPS[0];
+  const MAX_ZOOM = ZOOM_STEPS[ZOOM_STEPS.length - 1];
+  let zoomPercent = 100;
+  let initW = 0;
+  let initH = 0;
+  let isDragging = false;
+  let suppressNextClick = false;
+  let dragStartX = 0;
+  let dragStartY = 0;
+  let dragStartScrollLeft = 0;
+  let dragStartScrollTop = 0;
+  let dragMoved = false;
 
   const imgEl = h('img', {
     src,
     alt: altText,
-    class: 'mc-img-lightbox-img'
+    class: 'mc-img-lightbox-img',
+    draggable: false
+  });
+
+  const hintEl = h('span', {
+    class: 'mc-img-lightbox-hint',
+    text: 'Bấm vào hình, lăn chuột hoặc dùng nút +/− để thu phóng'
+  });
+
+  const zoomOutBtn = h('button', {
+    type: 'button',
+    class: 'mc-img-lightbox-step-btn',
+    'aria-label': 'Thu nhỏ hình ảnh',
+    title: 'Thu nhỏ (−)',
+    text: '−'
+  });
+
+  const zoomReadout = h('span', {
+    class: 'mc-img-lightbox-zoom-level',
+    'aria-live': 'polite',
+    text: '100%'
+  });
+
+  const zoomInBtn = h('button', {
+    type: 'button',
+    class: 'mc-img-lightbox-step-btn',
+    'aria-label': 'Phóng to hình ảnh',
+    title: 'Phóng to (+)',
+    text: '+'
   });
 
   const zoomBtn = h('button', {
     type: 'button',
     class: 'mc-img-lightbox-zoom-btn',
     'aria-pressed': 'false',
-    text: 'Phóng to 100%'
+    text: 'Phóng to'
   });
-
-  const toggleZoom = () => {
-    zoomed = !zoomed;
-    imgEl.classList.toggle('is-zoomed', zoomed);
-    zoomBtn.setAttribute('aria-pressed', String(zoomed));
-    zoomBtn.textContent = zoomed ? 'Thu gọn vừa màn hình' : 'Phóng to 100%';
-  };
-
-  zoomBtn.addEventListener('click', toggleZoom);
-  imgEl.addEventListener('click', toggleZoom);
 
   const closeBtn = h('button', {
     type: 'button',
@@ -861,6 +1351,8 @@ export function openPracticeImageLightbox(src, altText = 'Hình minh họa câu 
     'aria-label': 'Đóng xem hình phóng to',
     text: '×'
   });
+
+  const stageEl = h('div', { class: 'mc-img-lightbox-stage' }, imgEl);
 
   const backdrop = h(
     'div',
@@ -876,15 +1368,166 @@ export function openPracticeImageLightbox(src, altText = 'Hình minh họa câu 
       h(
         'div',
         { class: 'mc-img-lightbox-toolbar' },
-        h('span', { class: 'mc-img-lightbox-hint', text: 'Bấm vào hình để phóng to kích thước gốc' }),
-        h('div', { class: 'mc-img-lightbox-actions' }, zoomBtn, closeBtn)
+        hintEl,
+        h(
+          'div',
+          { class: 'mc-img-lightbox-actions' },
+          h('div', { class: 'mc-img-lightbox-stepper' }, zoomOutBtn, zoomReadout, zoomInBtn),
+          zoomBtn,
+          closeBtn
+        )
       ),
-      h('div', { class: 'mc-img-lightbox-stage' }, imgEl)
+      stageEl
     )
   );
 
+  const captureInitialSize = () => {
+    if (zoomPercent !== 100) return;
+    const rect = imgEl.getBoundingClientRect();
+    if (rect.width > 0 && rect.height > 0) {
+      initW = rect.width;
+      initH = rect.height;
+    }
+  };
+
+  const computeBaseFitSize = () => {
+    const availW = Math.max(160, stageEl.clientWidth - 36);
+    const availH = Math.max(140, stageEl.clientHeight - 36);
+    const nw = imgEl.naturalWidth || initW || 480;
+    const nh = imgEl.naturalHeight || initH || 320;
+    const fitRatio = Math.min(1, availW / nw, availH / nh);
+    return {
+      w: Math.max(40, nw * fitRatio),
+      h: Math.max(40, nh * fitRatio)
+    };
+  };
+
+  const syncToolbarUi = () => {
+    const isScaled = zoomPercent !== 100;
+    zoomReadout.textContent = `${zoomPercent}%`;
+    zoomOutBtn.disabled = zoomPercent <= MIN_ZOOM;
+    zoomInBtn.disabled = zoomPercent >= MAX_ZOOM;
+    zoomBtn.setAttribute('aria-pressed', String(isScaled));
+    zoomBtn.textContent = isScaled ? 'Thu gọn vừa màn hình' : 'Phóng to';
+    hintEl.textContent = zoomPercent > 100
+      ? 'Kéo chuột để di chuyển · Bấm vào hình hoặc nút để thu gọn'
+      : 'Bấm vào hình, lăn chuột hoặc dùng nút +/− để thu phóng';
+  };
+
+  const applyZoom = (nextZoom, focalClientX = null, focalClientY = null) => {
+    const clamped = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Math.round(nextZoom)));
+    if (zoomPercent === 100) captureInitialSize();
+
+    const stageRect = stageEl.getBoundingClientRect();
+    const anchorX = Number.isFinite(focalClientX) ? focalClientX : stageRect.left + stageRect.width / 2;
+    const anchorY = Number.isFinite(focalClientY) ? focalClientY : stageRect.top + stageRect.height / 2;
+    const beforeRect = imgEl.getBoundingClientRect();
+    const relX = beforeRect.width > 0 ? Math.min(1, Math.max(0, (anchorX - beforeRect.left) / beforeRect.width)) : 0.5;
+    const relY = beforeRect.height > 0 ? Math.min(1, Math.max(0, (anchorY - beforeRect.top) / beforeRect.height)) : 0.5;
+
+    zoomPercent = clamped;
+
+    if (zoomPercent === 100) {
+      imgEl.classList.remove('is-zoomed', 'is-dragging');
+      imgEl.removeAttribute('width');
+      imgEl.removeAttribute('height');
+      stageEl.scrollLeft = 0;
+      stageEl.scrollTop = 0;
+    } else {
+      const base = computeBaseFitSize();
+      const targetW = Math.max(32, Math.round((base.w * zoomPercent) / 100));
+      const targetH = Math.max(32, Math.round((base.h * zoomPercent) / 100));
+      imgEl.setAttribute('width', String(targetW));
+      imgEl.setAttribute('height', String(targetH));
+      imgEl.classList.add('is-zoomed');
+
+      const afterRect = imgEl.getBoundingClientRect();
+      if (afterRect.width > 0 && afterRect.height > 0) {
+        const nextAnchorX = afterRect.left + relX * afterRect.width;
+        const nextAnchorY = afterRect.top + relY * afterRect.height;
+        stageEl.scrollLeft += nextAnchorX - anchorX;
+        stageEl.scrollTop += nextAnchorY - anchorY;
+      }
+    }
+
+    syncToolbarUi();
+  };
+
+  const stepZoom = (direction, focalX = null, focalY = null) => {
+    if (direction > 0) {
+      const next = ZOOM_STEPS.find((step) => step > zoomPercent) ?? MAX_ZOOM;
+      applyZoom(next, focalX, focalY);
+    } else {
+      const prev = [...ZOOM_STEPS].reverse().find((step) => step < zoomPercent) ?? MIN_ZOOM;
+      applyZoom(prev, focalX, focalY);
+    }
+  };
+
+  const toggleQuickZoom = (focalX = null, focalY = null) => {
+    applyZoom(zoomPercent === 100 ? QUICK_ZOOM_PERCENT : 100, focalX, focalY);
+  };
+
+  const onImgLoad = () => {
+    if (zoomPercent === 100) {
+      captureInitialSize();
+    } else {
+      applyZoom(zoomPercent);
+    }
+  };
+
+  const onMouseDown = (e) => {
+    if (e.button !== 0 || zoomPercent <= 100) return;
+    isDragging = true;
+    dragMoved = false;
+    dragStartX = e.clientX;
+    dragStartY = e.clientY;
+    dragStartScrollLeft = stageEl.scrollLeft;
+    dragStartScrollTop = stageEl.scrollTop;
+    imgEl.classList.add('is-dragging');
+    e.preventDefault();
+  };
+
+  const onMouseMove = (e) => {
+    if (!isDragging) return;
+    const dx = e.clientX - dragStartX;
+    const dy = e.clientY - dragStartY;
+    if (!dragMoved && (Math.abs(dx) >= 6 || Math.abs(dy) >= 6)) {
+      dragMoved = true;
+    }
+    stageEl.scrollLeft = dragStartScrollLeft - dx;
+    stageEl.scrollTop = dragStartScrollTop - dy;
+  };
+
+  const onMouseUp = () => {
+    if (!isDragging) return;
+    isDragging = false;
+    imgEl.classList.remove('is-dragging');
+    if (dragMoved) {
+      suppressNextClick = true;
+      setTimeout(() => {
+        suppressNextClick = false;
+      }, 0);
+    }
+  };
+
+  const onWheel = (e) => {
+    if (e.deltaY === 0) return;
+    e.preventDefault();
+    stepZoom(e.deltaY < 0 ? 1 : -1, e.clientX, e.clientY);
+  };
+
+  const onImgClick = (e) => {
+    if (suppressNextClick) {
+      suppressNextClick = false;
+      return;
+    }
+    toggleQuickZoom(e.clientX, e.clientY);
+  };
+
   const cleanup = () => {
     document.removeEventListener('keydown', onKeyDown);
+    window.removeEventListener('mousemove', onMouseMove);
+    window.removeEventListener('mouseup', onMouseUp);
     backdrop.remove();
     if (prevActive && typeof prevActive.focus === 'function' && prevActive.isConnected) {
       prevActive.focus();
@@ -896,13 +1539,34 @@ export function openPracticeImageLightbox(src, altText = 'Hình minh họa câu 
       e.preventDefault();
       e.stopPropagation();
       cleanup();
+    } else if (e.key === '+' || e.key === '=') {
+      e.preventDefault();
+      stepZoom(1);
+    } else if (e.key === '-' || e.key === '_') {
+      e.preventDefault();
+      stepZoom(-1);
+    } else if (e.key === '0') {
+      e.preventDefault();
+      applyZoom(100);
     }
   };
 
+  imgEl.addEventListener('load', onImgLoad);
+  imgEl.addEventListener('click', onImgClick);
+  stageEl.addEventListener('mousedown', onMouseDown);
+  stageEl.addEventListener('wheel', onWheel, { passive: false });
+  zoomOutBtn.addEventListener('click', () => stepZoom(-1));
+  zoomInBtn.addEventListener('click', () => stepZoom(1));
+  zoomBtn.addEventListener('click', () => toggleQuickZoom());
   closeBtn.addEventListener('click', cleanup);
   backdrop.addEventListener('click', cleanup);
+  window.addEventListener('mousemove', onMouseMove);
+  window.addEventListener('mouseup', onMouseUp);
   document.addEventListener('keydown', onKeyDown);
+
+  syncToolbarUi();
   document.body.append(backdrop);
+  if (imgEl.complete) captureInitialSize();
   closeBtn.focus();
 }
 
@@ -1186,29 +1850,423 @@ export function createWatermarkLayer(access) {
   return layer;
 }
 
+const REPORT_CATEGORY_OPTIONS = [
+  { key: 'content_error', label: 'Đề sai / lỗi công thức' },
+  { key: 'wrong_answer', label: 'Sai đáp án' },
+  { key: 'media_error', label: 'Thiếu / lỗi hình ảnh' },
+  { key: 'solution_error', label: 'Lỗi lời giải' },
+  { key: 'duplicate_question', label: 'Trùng câu hỏi' },
+  { key: 'other', label: 'Khác' }
+];
+
+const REPORT_CATEGORY_LABELS = Object.fromEntries(REPORT_CATEGORY_OPTIONS.map((o) => [o.key, o.label]));
+
+function findQuestionIndexByFocus(questions, { questionId = '', questionCode = '', questionOrder = 0 } = {}) {
+  const list = Array.isArray(questions) ? questions : [];
+  if (!list.length) return -1;
+  let idx = -1;
+  if (questionId) {
+    idx = list.findIndex((q) => q && q.id === questionId);
+  }
+  if (idx < 0 && questionCode) {
+    idx = list.findIndex((q) => q && (q.questionCode || q.question_code) === questionCode);
+  }
+  const numOrder = Number(questionOrder) || 0;
+  if (idx < 0 && numOrder > 0) {
+    idx = list.findIndex((q) => q && Number(q.order || q.displayNumber) === numOrder);
+    if (idx < 0 && numOrder <= list.length) {
+      idx = numOrder - 1;
+    }
+  }
+  return idx;
+}
+
+function formatStudentResponseSummary(q, resp) {
+  if (resp === undefined || resp === null || resp === '') return 'Chưa trả lời';
+  if (q?.type === 'single') return `Chọn: ${String(resp).toUpperCase()}`;
+  if (q?.type === 'multiple') {
+    const arr = Array.isArray(resp) ? resp : [];
+    return arr.length ? `Chọn: ${arr.map((x) => String(x).toUpperCase()).join(', ')}` : 'Chưa trả lời';
+  }
+  if (q?.type === 'true_false') {
+    const arr = Array.isArray(resp) ? resp : [];
+    const filled = arr
+      .map((val, idx) => (val === true || val === false ? `${String.fromCharCode(97 + idx)}:${val ? 'Đúng' : 'Sai'}` : null))
+      .filter(Boolean);
+    return filled.length ? filled.join(' · ') : 'Chưa trả lời';
+  }
+  if (q?.type === 'fill_blank' || q?.type === 'drag_drop') {
+    const arr = Array.isArray(resp) ? resp : [];
+    const filled = arr.map((v, i) => `(${i + 1}) ${v || '—'}`);
+    return filled.length ? filled.join(' · ') : 'Chưa trả lời';
+  }
+  if (typeof resp === 'object') {
+    const entries = Object.entries(resp).filter(([, v]) => v !== '' && v !== null && v !== undefined);
+    return entries.length ? entries.map(([k, v]) => `${k}: ${v}`).join(', ') : 'Chưa trả lời';
+  }
+  return `Trả lời: ${String(resp)}`;
+}
+
+function renderSingleQuestionPreview(previewBox, activeQ, displayNumber) {
+  if (!previewBox || !activeQ) return;
+  previewBox.replaceChildren();
+  previewBox.append(
+    h(
+      'div',
+      { class: 'mc-preview-head' },
+      h('strong', { text: `Xem trước hiển thị Câu ${displayNumber}` }),
+      activeQ.questionCode ? h('span', { class: 'mc-q-code-badge', text: `#${activeQ.questionCode}` }) : null
+    )
+  );
+  if (activeQ.passageContent) {
+    const pBlock = h('div', { class: 'mc-passage-box' });
+    const pBody = h('div', { class: 'mc-passage-body' });
+    renderRichMathBlock(pBody, activeQ.passageContent, activeQ.passageMedia || []);
+    pBlock.append(h('div', { class: 'mc-passage-badge', text: 'NGỮ LIỆU CỤM CÂU HỎI' }), pBody);
+    previewBox.append(pBlock);
+  }
+  const pPrompt = h('div', { class: 'mc-q-prompt' });
+  if (activeQ.type === 'fill_blank' || activeQ.type === 'drag_drop') {
+    renderInteractivePromptWithBlanks(pPrompt, activeQ, [], null, { readOnly: true });
+  } else {
+    renderRichMathBlock(pPrompt, activeQ.prompt, activeQ.media || [], {
+      otherMediaFields: [...(activeQ.options || []), ...(activeQ.statements || [])]
+    });
+  }
+  previewBox.append(pPrompt);
+
+  if (activeQ.type === 'single' || activeQ.type === 'multiple') {
+    const letters = ['A', 'B', 'C', 'D', 'E', 'F'];
+    const optWrap = h('div', { class: 'mc-sol-options-grid' });
+    (activeQ.options || []).forEach((optText, oIdx) => {
+      const letKey = letters[oIdx] || String(oIdx + 1);
+      const isCorr =
+        activeQ.type === 'single'
+          ? activeQ.answer === letKey
+          : Array.isArray(activeQ.answers) && activeQ.answers.includes(letKey);
+      const optNode = h('div', { class: 'mc-opt-text' });
+      renderRichMathBlock(optNode, optText, activeQ.media || [], { appendUnreferenced: false });
+      optWrap.append(
+        h(
+          'div',
+          { class: `mc-sol-option-item${isCorr ? ' is-correct-opt' : ''}` },
+          h('span', { class: 'mc-opt-letter', text: letKey }),
+          optNode,
+          isCorr ? h('span', { class: 'mc-opt-tag is-corr', text: 'Đáp án đúng' }) : null
+        )
+      );
+    });
+    previewBox.append(optWrap);
+  } else if (activeQ.type === 'true_false') {
+    const stWrap = h('div', { class: 'mc-sol-options-grid' });
+    (activeQ.statements || []).forEach((stText, sIdx) => {
+      const letKey = String.fromCharCode(97 + sIdx);
+      const isTrue = activeQ.answers?.[sIdx] === true;
+      const stNode = h('div', { class: 'mc-opt-text' });
+      renderRichMathBlock(stNode, stText, activeQ.media || [], { appendUnreferenced: false });
+      stWrap.append(
+        h(
+          'div',
+          { class: `mc-sol-option-item${isTrue ? ' is-correct-opt' : ''}` },
+          h('span', { class: 'mc-opt-letter', text: `${letKey})` }),
+          stNode,
+          h('span', {
+            class: `mc-opt-tag ${isTrue ? 'is-corr' : 'is-neutral'}`,
+            text: isTrue ? 'Đúng' : 'Sai'
+          })
+        )
+      );
+    });
+    previewBox.append(stWrap);
+  } else if (activeQ.type === 'short') {
+    previewBox.append(
+      h(
+        'div',
+        { class: 'mc-sol-short-box' },
+        h('span', { text: 'Đáp án đúng: ' }),
+        h('strong', { text: (activeQ.accepted || []).join(' | ') || '—' })
+      )
+    );
+  }
+
+  if (activeQ.solution) {
+    const solPreview = h('div', { class: 'mc-sol-explanation' });
+    const solBody = h('div', { class: 'mc-sol-explanation-body' });
+    renderRichMathBlock(solBody, activeQ.solution, activeQ.media || [], { onlySolutionMedia: true });
+    solPreview.append(h('div', { class: 'mc-sol-explanation-title', text: 'LỜI GIẢI CHI TIẾT' }), solBody);
+    previewBox.append(solPreview);
+  }
+}
+
+function createQuestionTypeSpecificEditor(activeQ, onPreviewChange) {
+  const typeSpecificEditor = h('div', { class: 'mc-type-specific-editor' });
+  const radioName = `single_corr_${Math.random().toString(36).slice(2, 8)}`;
+  if (activeQ.type === 'single') {
+    const letters = ['A', 'B', 'C', 'D'];
+    if (!Array.isArray(activeQ.options) || activeQ.options.length < 4) {
+      activeQ.options = ['Phương án A', 'Phương án B', 'Phương án C', 'Phương án D'];
+    }
+    letters.forEach((letKey, oIdx) => {
+      typeSpecificEditor.append(
+        h(
+          'div',
+          { class: 'mc-opt-edit-row' },
+          h(
+            'label',
+            { class: 'mc-radio-corr' },
+            h('input', {
+              type: 'radio',
+              name: radioName,
+              checked: activeQ.answer === letKey,
+              onchange: () => {
+                activeQ.answer = letKey;
+                onPreviewChange();
+              }
+            }),
+            `[${letKey}] Đúng`
+          ),
+          h('input', {
+            type: 'text',
+            class: 'mc-input',
+            value: activeQ.options[oIdx] || '',
+            oninput: (e) => {
+              activeQ.options[oIdx] = e.target.value;
+              onPreviewChange();
+            }
+          })
+        )
+      );
+    });
+  } else if (activeQ.type === 'multiple') {
+    const letters = ['A', 'B', 'C', 'D', 'E', 'F'];
+    if (!Array.isArray(activeQ.options) || activeQ.options.length < 2) {
+      activeQ.options = ['', '', '', ''];
+    }
+    if (!Array.isArray(activeQ.answers)) activeQ.answers = ['A'];
+    activeQ.options.forEach((optVal, oIdx) => {
+      const letKey = letters[oIdx];
+      typeSpecificEditor.append(
+        h(
+          'div',
+          { class: 'mc-opt-edit-row' },
+          h(
+            'label',
+            { class: 'mc-radio-corr' },
+            h('input', {
+              type: 'checkbox',
+              checked: activeQ.answers.includes(letKey),
+              onchange: (e) => {
+                const s = new Set(activeQ.answers);
+                if (e.target.checked) s.add(letKey);
+                else s.delete(letKey);
+                activeQ.answers = [...s].sort();
+                onPreviewChange();
+              }
+            }),
+            `[${letKey}]`
+          ),
+          h('input', {
+            type: 'text',
+            class: 'mc-input',
+            value: optVal || '',
+            oninput: (e) => {
+              activeQ.options[oIdx] = e.target.value;
+              onPreviewChange();
+            }
+          })
+        )
+      );
+    });
+  } else if (activeQ.type === 'true_false') {
+    if (!Array.isArray(activeQ.statements) || !activeQ.statements.length) {
+      activeQ.statements = ['Mệnh đề a', 'Mệnh đề b', 'Mệnh đề c', 'Mệnh đề d'];
+      activeQ.answers = [true, false, true, true];
+    }
+    activeQ.statements.forEach((stVal, sIdx) => {
+      const letKey = String.fromCharCode(97 + sIdx);
+      typeSpecificEditor.append(
+        h(
+          'div',
+          { class: 'mc-opt-edit-row' },
+          h(
+            'select',
+            {
+              class: 'mc-select is-compact',
+              onchange: (e) => {
+                activeQ.answers[sIdx] = e.target.value === 'true';
+                onPreviewChange();
+              }
+            },
+            h('option', { value: 'true', selected: activeQ.answers?.[sIdx] === true, text: `Ý ${letKey}: Đúng` }),
+            h('option', { value: 'false', selected: activeQ.answers?.[sIdx] === false, text: `Ý ${letKey}: Sai` })
+          ),
+          h('input', {
+            type: 'text',
+            class: 'mc-input',
+            value: stVal || '',
+            oninput: (e) => {
+              activeQ.statements[sIdx] = e.target.value;
+              onPreviewChange();
+            }
+          })
+        )
+      );
+    });
+  } else if (activeQ.type === 'short') {
+    typeSpecificEditor.append(
+      h(
+        'label',
+        { class: 'mc-field-label' },
+        h('span', { text: 'Đáp án đúng (ngăn cách nhiều cách ghi bằng dấu | , ví dụ: 2,5 | 5/2)' }),
+        h('input', {
+          type: 'text',
+          class: 'mc-input',
+          value: (activeQ.accepted || []).join(' | '),
+          oninput: (e) => {
+            activeQ.accepted = e.target.value
+              .split('|')
+              .map((s) => s.trim())
+              .filter(Boolean);
+            onPreviewChange();
+          }
+        })
+      )
+    );
+  } else if (activeQ.type === 'fill_blank') {
+    const blanks = Array.isArray(activeQ.blanks) ? activeQ.blanks : [{ accepted: [''], kind: 'text' }];
+    activeQ.blanks = blanks;
+    blanks.forEach((bObj, bIdx) => {
+      typeSpecificEditor.append(
+        h(
+          'label',
+          { class: 'mc-field-label' },
+          h('span', { text: `Đáp án ô trống {{${bIdx + 1}}} (ngăn nhiều cách viết bằng dấu | )` }),
+          h('input', {
+            type: 'text',
+            class: 'mc-input',
+            value: (bObj.accepted || []).join(' | '),
+            oninput: (e) => {
+              bObj.accepted = e.target.value
+                .split('|')
+                .map((s) => s.trim())
+                .filter(Boolean);
+              onPreviewChange();
+            }
+          })
+        )
+      );
+    });
+  } else if (activeQ.type === 'drag_drop') {
+    typeSpecificEditor.append(
+      h(
+        'label',
+        { class: 'mc-field-label' },
+        h('span', { text: 'Danh sách thẻ [THẺ] T1, T2, ... (mỗi dòng 1 thẻ)' }),
+        h('textarea', {
+          class: 'mc-input mc-textarea',
+          rows: 3,
+          value: (activeQ.cards || []).join('\n'),
+          oninput: (e) => {
+            activeQ.cards = e.target.value
+              .split('\n')
+              .map((s) => s.trim())
+              .filter(Boolean);
+            onPreviewChange();
+          }
+        })
+      ),
+      h(
+        'label',
+        { class: 'mc-field-label' },
+        h('span', { text: 'Mã thẻ đúng cho từng ô {{1}}, {{2}}... (ngăn bằng dấu phẩy, ví dụ: T4, T1, T2)' }),
+        h('input', {
+          type: 'text',
+          class: 'mc-input',
+          value: (activeQ.answer || []).join(', '),
+          oninput: (e) => {
+            activeQ.answer = e.target.value
+              .split(/[,;\s]+/)
+              .map((s) => s.trim().toUpperCase())
+              .filter(Boolean);
+            onPreviewChange();
+          }
+        })
+      )
+    );
+  }
+  return typeSpecificEditor;
+}
+
 // Hộp thoại Báo lỗi câu hỏi (#MC-xxxx)
-function openReportQuestionModal({ api, status, attemptId, examId, question }) {
+export function openReportQuestionModal({ api, status, attemptId, examId, question, onReported = null }) {
+  const existingBackdrop = document.getElementById('mc-report-question-backdrop');
+  if (existingBackdrop) existingBackdrop.remove();
   const qCode = question.questionCode || `Q-${question.displayNumber || 1}`;
-  const backdrop = h('div', { class: 'mc-modal-backdrop' });
+  const backdrop = h('div', { id: 'mc-report-question-backdrop', class: 'mc-modal-backdrop mc-report-question-backdrop' });
+  const closeModal = () => {
+    document.removeEventListener('keydown', onKeyDown);
+    backdrop.remove();
+  };
+  const onKeyDown = (e) => {
+    if (e.key === 'Escape') closeModal();
+  };
+  backdrop.addEventListener('click', (e) => {
+    if (e.target === backdrop) closeModal();
+  });
+  document.addEventListener('keydown', onKeyDown);
+  let selectedCategory = 'content_error';
   const noteInput = h('textarea', {
     class: 'mc-input mc-textarea',
-    rows: 4,
+    rows: 3,
     maxLength: 2000,
-    placeholder: 'Mô tả ngắn gọn lỗi câu hỏi (đề sai, thiếu hình, lỗi công thức...)'
+    placeholder: 'Mô tả chi tiết lỗi (không bắt buộc nếu đã chọn phân loại phía trên)...'
   });
   const errEl = h('p', { class: 'form-error', hidden: true });
   const submitBtn = h('button', { type: 'submit', class: 'mc-btn mc-btn-primary', text: 'Gửi báo lỗi' });
 
+  const catGrid = h('div', { class: 'mc-report-cat-grid', role: 'radiogroup', 'aria-label': 'Phân loại lỗi câu hỏi' });
+  const syncCategoryUi = () => {
+    for (const btn of catGrid.children) {
+      const active = btn.dataset.cat === selectedCategory;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-checked', active ? 'true' : 'false');
+    }
+    noteInput.placeholder =
+      selectedCategory === 'other'
+        ? 'Nhập mô tả lỗi câu hỏi (tối thiểu 5 ký tự)...'
+        : 'Ghi chú thêm cho Thầy/Cô (không bắt buộc)...';
+    errEl.hidden = true;
+  };
+  for (const opt of REPORT_CATEGORY_OPTIONS) {
+    const chipBtn = h('button', {
+      type: 'button',
+      class: `mc-report-cat-chip${opt.key === selectedCategory ? ' is-active' : ''}`,
+      'data-cat': opt.key,
+      role: 'radio',
+      'aria-checked': opt.key === selectedCategory ? 'true' : 'false',
+      text: opt.label,
+      onclick: () => {
+        selectedCategory = opt.key;
+        syncCategoryUi();
+      }
+    });
+    catGrid.append(chipBtn);
+  }
+  noteInput.addEventListener('input', () => {
+    if (!errEl.hidden) errEl.hidden = true;
+  });
+
   const form = h(
     'form',
     {
-      class: 'mc-modal-card',
+      class: 'mc-modal-card mc-report-student-modal',
       onsubmit: async (e) => {
         e.preventDefault();
         const note = noteInput.value.trim();
-        if (!note) {
-          errEl.textContent = 'Vui lòng nhập nội dung báo lỗi.';
+        if (selectedCategory === 'other' && note.length < 5) {
+          errEl.textContent = 'Vui lòng nhập mô tả lỗi (ít nhất 5 ký tự) hoặc chọn một phân loại phía trên.';
           errEl.hidden = false;
+          noteInput.focus();
           return;
         }
         submitBtn.disabled = true;
@@ -1222,10 +2280,14 @@ function openReportQuestionModal({ api, status, attemptId, examId, question }) {
               examId,
               questionId: question.id,
               questionCode: qCode,
+              category: selectedCategory,
               note
             }
           });
-          backdrop.remove();
+          closeModal();
+          if (typeof onReported === 'function') {
+            onReported({ questionId: question.id, questionCode: qCode, category: selectedCategory, note });
+          }
           status(`Đã gửi báo lỗi cho câu ${question.displayNumber || ''} (#${qCode}). Cảm ơn bạn!`, false, 'success');
         } catch (err) {
           errEl.textContent = err?.message || 'Không thể gửi báo lỗi. Vui lòng thử lại.';
@@ -1239,15 +2301,31 @@ function openReportQuestionModal({ api, status, attemptId, examId, question }) {
       'div',
       { class: 'mc-modal-header' },
       h('h3', { text: `Báo lỗi Câu ${question.displayNumber || ''} · Mã #${qCode}` }),
-      h('button', { type: 'button', class: 'mc-modal-close', 'aria-label': 'Đóng hộp thoại', onclick: () => backdrop.remove(), text: '×' })
+      h('button', { type: 'button', class: 'mc-modal-close', 'aria-label': 'Đóng hộp thoại', onclick: closeModal, text: '×' })
     ),
     h(
       'div',
-      { class: 'mc-modal-body' },
+      { class: 'mc-modal-body mc-report-student-body' },
       errEl,
-      noteInput
+      h(
+        'div',
+        { class: 'mc-report-cat-block' },
+        h('span', { class: 'mc-report-cat-title', text: 'Chọn nhanh vấn đề bạn gặp phải' }),
+        catGrid
+      ),
+      h(
+        'label',
+        { class: 'mc-field-label' },
+        h('span', { text: 'Mô tả chi tiết (tùy chọn)' }),
+        noteInput
+      )
     ),
-    h('div', { class: 'mc-modal-footer' }, submitBtn)
+    h(
+      'div',
+      { class: 'mc-modal-footer' },
+      h('button', { type: 'button', class: 'mc-btn mc-btn-outline', onclick: closeModal, text: 'Hủy' }),
+      submitBtn
+    )
   );
 
   backdrop.append(form);
@@ -1287,23 +2365,25 @@ export function mountResultReviewOverlay({
   let showingHsaTable = Boolean(showHsaSummaryFirst && currentData.examType === 'hsa');
   let activeLeftTab = 'overview'; // 'overview' | 'by_type'
   let activeRightFilter = 'all'; // 'all' | 'correct' | 'wrong' | 'skipped'
+  const reportedQuestionSet = new Set();
+  const markReportedBtn = (btn) => {
+    if (!btn) return;
+    btn.classList.add('is-reported');
+    btn.title = 'Đã gửi báo lỗi cho câu này (bấm để bổ sung)';
+    btn.setAttribute('aria-label', 'Đã báo lỗi câu hỏi');
+    btn.replaceChildren(uiIcon('check', 16), h('span', { class: 'mc-q-action-label', text: 'Đã báo lỗi' }));
+  };
 
   function render() {
     overlay.replaceChildren();
     overlay.append(createWatermarkLayer(access));
 
     if (showingHsaTable) {
-      // Màn hình KẾT QUẢ HOÀN THÀNH BÀI THI chuẩn 9Study HSA (ĐHQGHN)
+      // Màn hình KẾT QUẢ HOÀN THÀNH BÀI THI chuẩn 9Study HSA
       const secMap = new Map((currentData.sectionSummary || []).map((s) => [s.section, s]));
       const p1 = secMap.get('part_1');
       const p2 = secMap.get('part_2');
       const p3 = secMap.get('part_3');
-
-      const nameWords = String(access?.displayName || 'Học sinh').trim().split(/\s+/);
-      const avatarInitials =
-        nameWords.length >= 2
-          ? `${nameWords[0][0] || ''}${nameWords[nameWords.length - 1][0] || ''}`.toUpperCase()
-          : String(nameWords[0] || 'HS').slice(0, 2).toUpperCase();
 
       const totalQuestionsCount =
         (p1?.total || 0) + (p2?.total || 0) + (p3?.total || 0) ||
@@ -1368,8 +2448,7 @@ export function mountResultReviewOverlay({
         ),
         h(
           'div',
-          { class: 'mc-hsa-9s-topbar-right' },
-          h('span', { class: 'mc-hsa-9s-avatar', text: avatarInitials })
+          { class: 'mc-hsa-9s-topbar-right' }
         )
       );
 
@@ -1386,8 +2465,8 @@ export function mountResultReviewOverlay({
           h(
             'div',
             { class: 'mc-hsa-9s-res-candidate' },
-            h('span', {}, 'Họ và tên: ', h('strong', { text: access?.displayName || 'Học sinh' })),
-            h('span', {}, 'Mã số: ', h('strong', { text: access?.studentCode || currentData.uid || '20260001' })),
+            h('span', {}, 'Họ và tên: ', h('strong', { text: currentData.candidateName || access?.displayName || 'Học sinh' })),
+            h('span', {}, 'Mã số: ', h('strong', { text: currentData.candidateCode || (currentData.isPreview ? (currentData.candidateRoleLabel || 'Ban điều hành') : (access?.studentCode || currentData.uid || '20260001')) })),
             h('span', {}, 'SBD: ', h('strong', { text: '1' }))
           ),
           h('div', {
@@ -1532,7 +2611,7 @@ export function mountResultReviewOverlay({
                 h('option', {
                   value: hItem.attemptId,
                   selected: hItem.attemptId === currentData.attemptId,
-                  text: `Lần ${hItem.attemptNo}: ${hItem.score}/${hItem.max} điểm (${formatDateTimeVi(hItem.submittedAt)})`
+                  text: `${currentData.isPreview || hItem.isPreview ? `Làm thử lần ${hItem.attemptNo}` : `Lần ${hItem.attemptNo}`}: ${hItem.score}/${hItem.max} điểm (${formatDateTimeVi(hItem.submittedAt)})`
                 })
               )
             )
@@ -1549,7 +2628,7 @@ export function mountResultReviewOverlay({
                   onRetakeExam();
                 }
               },
-              'Làm lại đề này'
+              currentData.isPreview ? 'Làm thử lại đề' : 'Làm lại đề này'
             )
           : null
       )
@@ -1557,6 +2636,9 @@ export function mountResultReviewOverlay({
 
     // Cột trái: Vòng tròn điểm + 4 chỉ số + Tabs (Tổng quan / Theo dạng câu) + Tiến độ câu + Phổ điểm
     const strokeDash = `${scorePct}, 100`;
+    const previewOwnerText = currentData.isPreview
+      ? `Làm thử đề${currentData.candidateName ? ` · ${currentData.candidateRoleLabel ? `${currentData.candidateRoleLabel}: ` : ''}${currentData.candidateName}` : ''}`
+      : '';
     const leftPanel = h(
       'aside',
       { class: 'mc-result-left-col' },
@@ -1587,6 +2669,9 @@ export function mountResultReviewOverlay({
             h('span', { class: 'mc-score-ring-max', text: `/ ${currentData.max}` })
           )
         ),
+        previewOwnerText
+          ? h('div', { class: 'mc-result-preview-owner', text: previewOwnerText })
+          : null,
         h(
           'div',
           { class: 'mc-result-kpi-grid' },
@@ -2054,25 +3139,34 @@ export function mountResultReviewOverlay({
               'div',
               { class: 'mc-sol-card-head-right' },
               statusBadge,
-              h(
-                'button',
-                {
-                  type: 'button',
-                  class: 'mc-report-btn',
-                  title: 'Báo lỗi câu hỏi',
-                  'aria-label': 'Báo lỗi câu hỏi',
-                  onclick: () =>
-                    openReportQuestionModal({
-                      api,
-                      status,
-                      attemptId: currentData.attemptId,
-                      examId: currentData.examId,
-                      question: q
-                    })
-                },
-                uiIcon('alertTriangle', 16),
-                h('span', { class: 'mc-q-action-label', text: 'Báo lỗi' })
-              )
+              (() => {
+                const isRep = reportedQuestionSet.has(qCode) || reportedQuestionSet.has(q.id);
+                const btn = h(
+                  'button',
+                  {
+                    type: 'button',
+                    class: `mc-report-btn${isRep ? ' is-reported' : ''}`,
+                    title: isRep ? 'Đã gửi báo lỗi cho câu này (bấm để bổ sung)' : 'Báo lỗi câu hỏi',
+                    'aria-label': isRep ? 'Đã báo lỗi câu hỏi' : 'Báo lỗi câu hỏi',
+                    onclick: () =>
+                      openReportQuestionModal({
+                        api,
+                        status,
+                        attemptId: currentData.attemptId,
+                        examId: currentData.examId,
+                        question: q,
+                        onReported: () => {
+                          reportedQuestionSet.add(qCode);
+                          if (q.id) reportedQuestionSet.add(q.id);
+                          markReportedBtn(btn);
+                        }
+                      })
+                  },
+                  uiIcon(isRep ? 'check' : 'alertTriangle', 16),
+                  h('span', { class: 'mc-q-action-label', text: isRep ? 'Đã báo lỗi' : 'Báo lỗi' })
+                );
+                return btn;
+              })()
             )
           ),
           promptBox,
@@ -2121,6 +3215,14 @@ export function mountExamTakingOverlay({
   let responses = { ...(initialAttempt.responses || {}) };
   let flaggedSet = new Set(Array.isArray(initialAttempt.draftMeta?.flagged) ? initialAttempt.draftMeta.flagged : []);
   let viewedSet = new Set();
+  const reportedQuestionSet = new Set();
+  const markExamReportedBtn = (btn) => {
+    if (!btn) return;
+    btn.classList.add('is-reported');
+    btn.title = 'Đã gửi báo lỗi cho câu này (bấm để bổ sung)';
+    btn.setAttribute('aria-label', 'Đã báo lỗi câu hỏi');
+    btn.replaceChildren(uiIcon('check', 16), h('span', { class: 'mc-q-action-label', text: 'Đã báo lỗi' }));
+  };
   let currentQuestionIndex = 0;
   let selectedDragCardToken = null;
   let selectedDragCardQId = null;
@@ -2155,12 +3257,6 @@ export function mountExamTakingOverlay({
   let fsVisibilityLeft = false;
   let fsFallbackLogged = false;
   const createRoomDeviceNotice = () => deviceNoticeDismissed ? null : createPracticeDeviceNotice(state.examType, () => { deviceNoticeDismissed = true; });
-
-  const nameWords = String(access?.displayName || 'Học sinh').trim().split(/\s+/);
-  const avatarInitials =
-    nameWords.length >= 2
-      ? `${nameWords[0][0] || ''}${nameWords[nameWords.length - 1][0] || ''}`.toUpperCase()
-      : String(nameWords[0] || 'HS').slice(0, 2).toUpperCase();
 
   const localStorageKey = `mc_draft_${state.attemptId}`;
   // Khôi phục bản nháp mới hơn từ localStorage (nếu có)
@@ -2248,10 +3344,12 @@ export function mountExamTakingOverlay({
   const scheduleDraftSync = () => {
     saveLocalDraft();
     draftDirty = true;
-    if (draftTimer) clearTimeout(draftTimer);
+    if (draftTimer) return;
+    const delayMs = 12000 + Math.floor(Math.random() * 4000);
     draftTimer = setTimeout(() => {
+      draftTimer = null;
       syncServerDraft();
-    }, 3500);
+    }, delayMs);
   };
 
   const updateResponse = (qId, val, { rerender = false } = {}) => {
@@ -2563,9 +3661,21 @@ export function mountExamTakingOverlay({
     }
   };
 
+  let pendingAutoSubmitTimer = null;
+  const onDraftVisibilityFlush = () => {
+    if (document.hidden && draftDirty && !isSubmitting) {
+      if (draftTimer) {
+        clearTimeout(draftTimer);
+        draftTimer = null;
+      }
+      syncServerDraft();
+    }
+  };
+
   window.addEventListener('online', onOnline);
   window.addEventListener('offline', onOffline);
   window.addEventListener('beforeunload', onBeforeUnload);
+  document.addEventListener('visibilitychange', onDraftVisibilityFlush);
   if (proctorFullscreen) {
     document.addEventListener('fullscreenchange', onFullscreenChange);
     document.addEventListener('webkitfullscreenchange', onFullscreenChange);
@@ -2578,10 +3688,15 @@ export function mountExamTakingOverlay({
   function cleanupListeners() {
     if (clockInterval) clearInterval(clockInterval);
     if (draftTimer) clearTimeout(draftTimer);
+    if (pendingAutoSubmitTimer) {
+      clearTimeout(pendingAutoSubmitTimer);
+      pendingAutoSubmitTimer = null;
+    }
     closeFsModal();
     window.removeEventListener('online', onOnline);
     window.removeEventListener('offline', onOffline);
     window.removeEventListener('beforeunload', onBeforeUnload);
+    document.removeEventListener('visibilitychange', onDraftVisibilityFlush);
     document.removeEventListener('fullscreenchange', onFullscreenChange);
     document.removeEventListener('webkitfullscreenchange', onFullscreenChange);
     document.removeEventListener('visibilitychange', onProctorVisibilityChange);
@@ -2614,6 +3729,10 @@ export function mountExamTakingOverlay({
 
   async function submitFullExam({ submissionReason = 'manual' } = {}) {
     if (isSubmitting) return false;
+    if (pendingAutoSubmitTimer) {
+      clearTimeout(pendingAutoSubmitTimer);
+      pendingAutoSubmitTimer = null;
+    }
     isSubmitting = true;
     try {
       await pauseAndAwaitDraftSync({ clearDirty: true });
@@ -2681,6 +3800,10 @@ export function mountExamTakingOverlay({
 
   async function submitCurrentSection() {
     if (isSubmitting) return;
+    if (pendingAutoSubmitTimer) {
+      clearTimeout(pendingAutoSubmitTimer);
+      pendingAutoSubmitTimer = null;
+    }
     isSubmitting = true;
     try {
       await pauseAndAwaitDraftSync({ clearDirty: true });
@@ -2779,16 +3902,25 @@ export function mountExamTakingOverlay({
         }
       }
 
-      if (rem <= 0 && !isSubmitting) {
+      if (rem <= 0 && !isSubmitting && !pendingAutoSubmitTimer) {
         const curSt = state.sectionStates?.[state.currentSection];
         if (curSt?.status === 'waiting') {
           if (state.examType !== 'hsa' || state.currentSection !== 'part_3' || hsaComboConfirmed) {
             startCurrentSection(state.selectedCombination || pendingHsaCombo || 'Q01');
           }
-        } else if (state.examType === 'hsa' || (state.examType === 'tsa' && state.practiceMode === 'full')) {
-          submitCurrentSection();
         } else {
-          submitFullExam();
+          // Phân tán ngẫu nhiên 0–2,5 giây (nằm trong 10 giây ân hạn GRACE_PERIOD_MS)
+          // để tránh 1.000 trình duyệt nộp bài tự động vào đúng cùng 1 mili-giây.
+          const spreadMs = Math.floor(Math.random() * 2500);
+          pendingAutoSubmitTimer = setTimeout(() => {
+            pendingAutoSubmitTimer = null;
+            if (isSubmitting) return;
+            if (state.examType === 'hsa' || (state.examType === 'tsa' && state.practiceMode === 'full')) {
+              submitCurrentSection();
+            } else {
+              submitFullExam({ submissionReason: 'time_expired' });
+            }
+          }, spreadMs);
         }
       }
     }, 1000);
@@ -3461,7 +4593,8 @@ export function mountExamTakingOverlay({
     secOrderNum = 1,
     totalSecs = 1,
     partPillText = '',
-    timerNode = null
+    timerNode = null,
+    submitNode = null
   } = {}) {
     const leftGroup = h(
       'div',
@@ -3513,7 +4646,7 @@ export function mountExamTakingOverlay({
 
     const rightGroup = h('div', { class: 'mc-hsa-9s-topbar-right' });
     if (timerNode) rightGroup.append(timerNode);
-    rightGroup.append(h('span', { class: 'mc-hsa-9s-avatar', text: avatarInitials }));
+    if (submitNode) rightGroup.append(submitNode);
 
     return h(
       'header',
@@ -3639,7 +4772,7 @@ export function mountExamTakingOverlay({
       const comboObj = HSA_COMBINATIONS.find((c) => c.code.toUpperCase() === chosenCombo.toUpperCase());
       const waitHeadingText =
         curSec === 'part_1'
-          ? 'TOÁN HỌC VÀ XỬ LÍ SỐ LIỆU'
+          ? 'TƯ DUY ĐỊNH LƯỢNG'
           : curSec === 'part_2'
             ? 'NGÔN NGỮ - VĂN HỌC'
             : chosenCombo.toLowerCase() === 'english'
@@ -3648,7 +4781,7 @@ export function mountExamTakingOverlay({
 
       const singleIntroPartText =
         curSec === 'part_1'
-          ? 'TOÁN HỌC VÀ XỬ LÝ SỐ LIỆU (TƯ DUY ĐỊNH LƯỢNG)'
+          ? 'TƯ DUY ĐỊNH LƯỢNG'
           : curSec === 'part_2'
             ? 'NGÔN NGỮ - VĂN HỌC (TƯ DUY ĐỊNH TÍNH)'
             : chosenCombo.toLowerCase() === 'english'
@@ -3682,7 +4815,7 @@ export function mountExamTakingOverlay({
                 h('p', { class: 'mc-hsa-9s-wait-lead', text: 'Bài thi bao gồm các phần:' }),
                 h('p', {
                   class: 'mc-hsa-9s-wait-partline',
-                  text: 'TOÁN HỌC VÀ XỬ LÝ SỐ LIỆU (TƯ DUY ĐỊNH LƯỢNG)'
+                  text: 'TƯ DUY ĐỊNH LƯỢNG'
                 }),
                 h('p', {
                   class: 'mc-hsa-9s-wait-partline',
@@ -3854,25 +4987,35 @@ export function mountExamTakingOverlay({
                   uiIcon('flag', 16),
                   h('span', { class: 'mc-q-action-label', text: isFlagged ? 'Đã đánh dấu' : 'Đánh dấu' })
                 ),
-                h(
-                  'button',
-                  {
-                    type: 'button',
-                    class: 'mc-report-btn',
-                    title: 'Báo lỗi câu hỏi',
-                    'aria-label': 'Báo lỗi câu hỏi',
-                    onclick: () =>
-                      openReportQuestionModal({
-                        api,
-                        status,
-                        attemptId: state.attemptId,
-                        examId: state.examId,
-                        question: q
-                      })
-                  },
-                  uiIcon('alertTriangle', 16),
-                  h('span', { class: 'mc-q-action-label', text: 'Báo lỗi' })
-                )
+                (() => {
+                  const qKey = q.questionCode || q.id;
+                  const isRep = reportedQuestionSet.has(qKey) || reportedQuestionSet.has(q.id);
+                  const btn = h(
+                    'button',
+                    {
+                      type: 'button',
+                      class: `mc-report-btn${isRep ? ' is-reported' : ''}`,
+                      title: isRep ? 'Đã gửi báo lỗi cho câu này (bấm để bổ sung)' : 'Báo lỗi câu hỏi',
+                      'aria-label': isRep ? 'Đã báo lỗi câu hỏi' : 'Báo lỗi câu hỏi',
+                      onclick: () =>
+                        openReportQuestionModal({
+                          api,
+                          status,
+                          attemptId: state.attemptId,
+                          examId: state.examId,
+                          question: q,
+                          onReported: () => {
+                            if (qKey) reportedQuestionSet.add(qKey);
+                            if (q.id) reportedQuestionSet.add(q.id);
+                            markExamReportedBtn(btn);
+                          }
+                        })
+                    },
+                    uiIcon(isRep ? 'check' : 'alertTriangle', 16),
+                    h('span', { class: 'mc-q-action-label', text: isRep ? 'Đã báo lỗi' : 'Báo lỗi' })
+                  );
+                  return btn;
+                })()
               )
             ),
             renderInteractiveQuestionBody(q, 'thptqg')
@@ -3978,7 +5121,7 @@ export function mountExamTakingOverlay({
 
       const partPillText =
         curSec === 'part_1'
-          ? 'TOÁN HỌC VÀ XỬ LÝ SỐ LIỆU (TƯ DUY ĐỊNH LƯỢNG)'
+          ? 'TƯ DUY ĐỊNH LƯỢNG'
           : curSec === 'part_2'
             ? 'NGÔN NGỮ - VĂN HỌC (TƯ DUY ĐỊNH TÍNH)'
             : String(state.selectedCombination || '').toLowerCase() === 'english'
@@ -4006,6 +5149,16 @@ export function mountExamTakingOverlay({
         );
       });
 
+      const topSubmitBtn = h(
+        'button',
+        {
+          type: 'button',
+          class: 'mc-btn mc-btn-hsa-submit is-topbar',
+          onclick: () => openConfirmSubmitModal({ isSectionEnd: hasNextLockedSection })
+        },
+        hasNextLockedSection ? 'KẾT THÚC PHẦN' : 'NỘP BÀI'
+      );
+
       const hsaHeader = h(
         'div',
         { class: 'mc-hsa-sticky-header' },
@@ -4014,25 +5167,13 @@ export function mountExamTakingOverlay({
           secOrderNum,
           totalSecs: orderedKeys.length || 1,
           partPillText,
-          timerNode
+          timerNode,
+          submitNode: topSubmitBtn
         }),
         h(
           'div',
           { class: 'mc-hsa-9s-palette-bar' },
-          topPaletteRow,
-          h(
-            'div',
-            { class: 'mc-hsa-9s-submit-row' },
-            h(
-              'button',
-              {
-                type: 'button',
-                class: 'mc-btn mc-btn-hsa-submit',
-                onclick: () => openConfirmSubmitModal({ isSectionEnd: hasNextLockedSection })
-              },
-              hasNextLockedSection ? 'KẾT THÚC PHẦN' : 'NỘP BÀI'
-            )
-          )
+          topPaletteRow
         )
       );
 
@@ -4055,25 +5196,35 @@ export function mountExamTakingOverlay({
               { class: 'mc-hsa-q-header-left' },
               h('strong', { class: 'mc-hsa-q-num', text: `Câu ${num}.` })
             ),
-            h(
-              'button',
-              {
-                type: 'button',
-                class: 'mc-report-btn is-hsa-9s',
-                title: 'Báo lỗi câu hỏi',
-                'aria-label': 'Báo lỗi câu hỏi',
-                onclick: () =>
-                  openReportQuestionModal({
-                    api,
-                    status,
-                    attemptId: state.attemptId,
-                    examId: state.examId,
-                    question: q
-                  })
-              },
-              uiIcon('alertTriangle', 16),
-              h('span', { class: 'mc-q-action-label', text: 'Báo lỗi' })
-            )
+            (() => {
+              const qKey = q.questionCode || q.id;
+              const isRep = reportedQuestionSet.has(qKey) || reportedQuestionSet.has(q.id);
+              const btn = h(
+                'button',
+                {
+                  type: 'button',
+                  class: `mc-report-btn is-hsa-9s${isRep ? ' is-reported' : ''}`,
+                  title: isRep ? 'Đã gửi báo lỗi cho câu này (bấm để bổ sung)' : 'Báo lỗi câu hỏi',
+                  'aria-label': isRep ? 'Đã báo lỗi câu hỏi' : 'Báo lỗi câu hỏi',
+                  onclick: () =>
+                    openReportQuestionModal({
+                      api,
+                      status,
+                      attemptId: state.attemptId,
+                      examId: state.examId,
+                      question: q,
+                      onReported: () => {
+                        if (qKey) reportedQuestionSet.add(qKey);
+                        if (q.id) reportedQuestionSet.add(q.id);
+                        markExamReportedBtn(btn);
+                      }
+                    })
+                },
+                uiIcon(isRep ? 'check' : 'alertTriangle', 16),
+                h('span', { class: 'mc-q-action-label', text: isRep ? 'Đã báo lỗi' : 'Báo lỗi' })
+              );
+              return btn;
+            })()
           ),
           renderInteractiveQuestionBody(q, 'hsa')
         );
@@ -4307,13 +5458,15 @@ export function mountExamTakingOverlay({
           bookmarkIcon
         );
 
+        const qRepKey = q.questionCode || q.id;
+        const isQRep = reportedQuestionSet.has(qRepKey) || reportedQuestionSet.has(q.id);
         const reportBtn = h(
           'button',
           {
             type: 'button',
-            class: 'mc-report-btn is-tsa-9s',
-            title: 'Báo lỗi câu hỏi',
-            'aria-label': 'Báo lỗi câu hỏi',
+            class: `mc-report-btn is-tsa-9s${isQRep ? ' is-reported' : ''}`,
+            title: isQRep ? 'Đã gửi báo lỗi cho câu này (bấm để bổ sung)' : 'Báo lỗi câu hỏi',
+            'aria-label': isQRep ? 'Đã báo lỗi câu hỏi' : 'Báo lỗi câu hỏi',
             onclick: (e) => {
               e.stopPropagation();
               openReportQuestionModal({
@@ -4321,12 +5474,17 @@ export function mountExamTakingOverlay({
                 status,
                 attemptId: state.attemptId,
                 examId: state.examId,
-                question: q
+                question: q,
+                onReported: () => {
+                  if (qRepKey) reportedQuestionSet.add(qRepKey);
+                  if (q.id) reportedQuestionSet.add(q.id);
+                  markExamReportedBtn(reportBtn);
+                }
               });
             }
           },
-          uiIcon('alertTriangle', 16),
-          h('span', { class: 'mc-q-action-label', text: 'Báo lỗi' })
+          uiIcon(isQRep ? 'check' : 'alertTriangle', 16),
+          h('span', { class: 'mc-q-action-label', text: isQRep ? 'Đã báo lỗi' : 'Báo lỗi' })
         );
 
         const qActions = h('div', { class: 'mc-tsa-q-head-right' }, bookmarkBtn, reportBtn);
@@ -4747,16 +5905,42 @@ async function uploadAndSavePracticeExam({
   examCode = '01',
   title,
   durationMinutes = 90,
+  scheduledOpensAt = undefined,
+  scheduledClosesAt = undefined,
   uploadedSourceFiles = [],
   stagedSourceFiles = [],
   questions = [],
-  onProgress = null
+  onProgress = null,
+  signal = null
 }) {
+  const createAbortError = () => {
+    const err = new Error('Đã hủy tải lên bộ đề.');
+    err.name = 'AbortError';
+    return err;
+  };
+  if (signal?.aborted) throw createAbortError();
+
   let nextExamId = examId;
   let nextIsNew = isNewExam;
   if (nextIsNew && nextExamId && !nextExamId.startsWith(`exam_${examType}_`)) {
     nextExamId = null;
   }
+
+  let stagedAnyDriveBatch = false;
+  const rollbackStagedExamSafe = async () => {
+    if (!nextIsNew || !nextExamId || !stagedAnyDriveBatch) return;
+    try {
+      await api('/api/admin/practice/exams', {
+        method: 'POST',
+        body: {
+          action: 'abort_staged_exam',
+          examId: nextExamId,
+          examType,
+          targetGrade
+        }
+      });
+    } catch {}
+  };
 
   const pendingAssets = [];
   for (let idx = 0; idx < uploadedSourceFiles.length; idx++) {
@@ -4828,45 +6012,58 @@ async function uploadAndSavePracticeExam({
 
     const stagedByKey = new Map();
     let completedCount = 0;
-    for (const batch of batches) {
-      if (typeof onProgress === 'function') {
-        onProgress({ stage: 'staging', completedCount, totalCount: pendingAssets.length });
-      }
-      const payloadAssets = [];
-      for (const item of batch) {
-        if (item.kind === 'source') {
-          payloadAssets.push({
-            key: item.key,
-            kind: 'source',
-            name: item.name,
-            mimeType: item.mimeType,
-            dataBase64: await readFileAsBase64(item.file)
-          });
-        } else {
-          payloadAssets.push({
-            key: item.key,
-            kind: 'image',
-            id: item.id,
-            name: item.name,
-            dataUrl: item.dataUrl
-          });
+    try {
+      for (const batch of batches) {
+        if (signal?.aborted) throw createAbortError();
+        if (typeof onProgress === 'function') {
+          onProgress({ stage: 'staging', completedCount, totalCount: pendingAssets.length });
         }
-      }
-      const stageRes = await api('/api/admin/practice/exams', {
-        method: 'POST',
-        body: {
-          action: 'stage_drive_assets',
-          examId: nextExamId,
-          examType,
-          targetGrade,
-          title: title.trim(),
-          assets: payloadAssets
+        const payloadAssets = [];
+        for (const item of batch) {
+          if (signal?.aborted) throw createAbortError();
+          if (item.kind === 'source') {
+            payloadAssets.push({
+              key: item.key,
+              kind: 'source',
+              name: item.name,
+              mimeType: item.mimeType,
+              dataBase64: await readFileAsBase64(item.file)
+            });
+          } else {
+            payloadAssets.push({
+              key: item.key,
+              kind: 'image',
+              id: item.id,
+              name: item.name,
+              dataUrl: item.dataUrl
+            });
+          }
         }
-      });
-      for (const desc of stageRes.assets || []) {
-        stagedByKey.set(desc.key, desc);
+        if (signal?.aborted) throw createAbortError();
+        if (nextIsNew) stagedAnyDriveBatch = true;
+        const stageRes = await api('/api/admin/practice/exams', {
+          method: 'POST',
+          signal,
+          body: {
+            action: 'stage_drive_assets',
+            examId: nextExamId,
+            examType,
+            targetGrade,
+            title: title.trim(),
+            assets: payloadAssets
+          }
+        });
+        for (const desc of stageRes.assets || []) {
+          stagedByKey.set(desc.key, desc);
+        }
+        completedCount += batch.length;
       }
-      completedCount += batch.length;
+    } catch (err) {
+      if (err?.name === 'AbortError' || signal?.aborted) {
+        await rollbackStagedExamSafe();
+        throw createAbortError();
+      }
+      throw err;
     }
 
     const mergedSources = [...stagedSourceFiles];
@@ -4921,6 +6118,11 @@ async function uploadAndSavePracticeExam({
     }));
   }
 
+  if (signal?.aborted) {
+    await rollbackStagedExamSafe();
+    throw createAbortError();
+  }
+
   if (typeof onProgress === 'function') {
     onProgress({ stage: 'saving', completedCount: pendingAssets.length, totalCount: pendingAssets.length });
   }
@@ -4938,6 +6140,8 @@ async function uploadAndSavePracticeExam({
       examCode,
       title: title.trim(),
       durationMinutes: Number(durationMinutes) || 90,
+      ...(scheduledOpensAt !== undefined ? { scheduledOpensAt } : {}),
+      ...(scheduledClosesAt !== undefined ? { scheduledClosesAt } : {}),
       sourceFiles: nextStagedSources,
       questions: nextQuestions
     }
@@ -4955,6 +6159,11 @@ async function uploadAndSavePracticeExam({
 // ============================================================================
 export function openWordExamUploadWorkspace({
   initialExam = null,
+  initialOpenReports = [],
+  focusQuestionId = null,
+  focusQuestionCode = null,
+  focusQuestionOrder = null,
+  onReportsUpdated = null,
   defaultExamType = 'thptqg',
   defaultTargetGrade = 12,
   lockedClassGrade = null,
@@ -4974,9 +6183,58 @@ export function openWordExamUploadWorkspace({
   document.body.append(overlay);
   document.body.classList.add('mc-exam-body-lock');
 
-  const closeWorkspace = () => {
+  let importing = false;
+  let saving = false;
+  let singleAbortController = null;
+  let closeAfterSingleStop = false;
+  let activeConfirmDialog = null;
+
+  const onWorkspaceBeforeUnload = (e) => {
+    if (!importing && !saving) return;
+    e.preventDefault();
+    e.returnValue = '';
+  };
+  window.addEventListener('beforeunload', onWorkspaceBeforeUnload);
+
+  const destroyWorkspace = () => {
+    activeConfirmDialog?.close?.();
+    activeConfirmDialog = null;
+    window.removeEventListener('beforeunload', onWorkspaceBeforeUnload);
     overlay.remove();
     document.body.classList.remove('mc-exam-body-lock');
+  };
+
+  const closeWorkspace = () => {
+    if (!importing && !saving) {
+      destroyWorkspace();
+      return;
+    }
+    if (activeConfirmDialog) return;
+    activeConfirmDialog = openUploadInterruptConfirmModal({
+      title: importing ? 'Dừng đọc tệp & đóng trình đăng tải?' : 'Dừng lưu bộ đề & đóng trình đăng tải?',
+      subtitle: importing
+        ? 'Hệ thống đang phân tích tệp bộ đề vừa chọn.'
+        : 'Hệ thống đang tải tệp và lưu bộ đề lên hệ thống.',
+      detailLines: importing
+        ? ['Nếu đóng ngay, tiến trình đọc tệp sẽ dừng tức thì và chưa có dữ liệu nào được lưu.']
+        : [
+            'Nếu bộ đề đang ở bước tải tệp lên Google Drive, hệ thống sẽ tự dừng và dọn sạch tệp tạm.',
+            'Nếu bộ đề đang ở bước lưu chỉ mục cuối cùng, hệ thống sẽ hoàn tất gọn trước khi đóng để không tạo đề lỗi.'
+          ],
+      stayLabel: 'Tiếp tục chờ',
+      closeLabel: 'Dừng & Đóng',
+      onStay: () => {
+        activeConfirmDialog = null;
+      },
+      onConfirmClose: () => {
+        activeConfirmDialog = null;
+        closeAfterSingleStop = true;
+        if (singleAbortController) {
+          try { singleAbortController.abort(); } catch {}
+        }
+        status('Đang dừng an toàn và dọn tệp tạm…', false, 'loading');
+      }
+    });
   };
 
   let examId = initialExam?.id || null;
@@ -4992,8 +6250,14 @@ export function openWordExamUploadWorkspace({
   let durationMinutes =
     Number(initialExam?.duration_minutes || initialExam?.durationMinutes) ||
     defaultDuration[examType];
+  let scheduledOpensAtValue = timestampToDatetimeLocalValue(
+    initialExam?.scheduled_opens_at ?? initialExam?.scheduledOpensAt ?? null
+  );
+  let scheduledClosesAtValue = timestampToDatetimeLocalValue(
+    initialExam?.scheduled_closes_at ?? initialExam?.scheduledClosesAt ?? null
+  );
   let questions = Array.isArray(initialExam?.questions)
-    ? JSON.parse(JSON.stringify(initialExam.questions))
+    ? JSON.parse(JSON.stringify(initialExam.questions)).map(sanitizeQuestionMathFields)
     : [];
   let uploadedSourceFiles = [];
   let stagedSourceFiles = Array.isArray(initialExam?._examMeta?.sourceFiles)
@@ -5003,9 +6267,19 @@ export function openWordExamUploadWorkspace({
   let parseWarnings = [];
   let fileCounts = [];
   let lastParseMode = null;
-  let importing = false;
-  let saving = false;
-  let selectedIdx = 0;
+  let lastDetectedRoles = null;
+  let openReports = Array.isArray(initialOpenReports) ? [...initialOpenReports] : [];
+  let questionSearchQuery = '';
+  let onlyReportedFilter = false;
+  const focusedIdx = questions.length
+    ? findQuestionIndexByFocus(questions, {
+        questionId: focusQuestionId,
+        questionCode: focusQuestionCode,
+        questionOrder: focusQuestionOrder
+      })
+    : -1;
+  let selectedIdx = focusedIdx >= 0 ? focusedIdx : 0;
+  let pendingScrollToSelected = focusedIdx >= 0;
   let allowPartialStructure = examMode === 'section';
   let metaExpanded = questions.length === 0;
   let repairFiles = [];
@@ -5091,31 +6365,92 @@ export function openWordExamUploadWorkspace({
       return Boolean(name && !name.startsWith('~$'));
     });
     if (!cleanFiles.length) return;
+
     const docxFiles = cleanFiles.filter((f) => /\.docx$/i.test(f.name));
-    const invalidFiles = cleanFiles.filter((f) => !/\.docx$/i.test(f.name));
+    const pdfFiles = cleanFiles.filter((f) => isPdfFileName(f.name));
+    const invalidFiles = cleanFiles.filter((f) => !/\.docx$/i.test(f.name) && !isPdfFileName(f.name));
+
     if (invalidFiles.length) {
-      status(`Trình đăng tải đề chỉ nhận tệp Word (.docx): ${invalidFiles.map((f) => f.name).join(', ')}`, true);
+      status(`Trình đăng tải chỉ nhận tệp Word (.docx) hoặc tệp PDF đề / hướng dẫn giải (.pdf): ${invalidFiles.map((f) => f.name).join(', ')}`, true);
       return;
     }
-    if (docxFiles.length > 1) {
+    if (docxFiles.length && pdfFiles.length) {
+      status('Vui lòng không chọn lẫn tệp .docx và .pdf trong cùng một lượt.', true);
+      return;
+    }
+
+    const isPdfImport = pdfFiles.length > 0;
+    let targetFiles = isPdfImport ? pdfFiles : docxFiles;
+
+    if (!isPdfImport && docxFiles.length > 1) {
       status('Mỗi bộ đề là 1 tệp Word (.docx) duy nhất. Để đăng tải nhiều bộ đề thuộc cùng phương thức cùng lúc, vui lòng dùng nút "Đăng tải nhiều đề".', true);
       return;
     }
-    const oversized = docxFiles.find((f) => f.size > 10 * 1024 * 1024);
+    if (isPdfImport) {
+      if (examType !== 'hsa' && examType !== 'tsa') {
+        status('Tính năng nhận diện trực tiếp tệp PDF (Đề thi / Hướng dẫn giải) hiện hỗ trợ cho phòng luyện HSA và TSA. Với THPTQG, vui lòng dùng tệp Word (.docx).', true);
+        return;
+      }
+      // Ghép cặp cộng dồn thông minh: nếu trước đó đã tải 1 tệp PDF lẻ (Đề hoặc Hướng dẫn giải) và giờ người dùng chọn tệp còn lại cùng cặp
+      if (
+        pdfFiles.length === 1 &&
+        uploadedSourceFiles.length === 1 &&
+        isPdfFileName(uploadedSourceFiles[0]?.name) &&
+        !lastDetectedRoles?.isCombined
+      ) {
+        const prevInfo = classifyHsaPdfFileName(uploadedSourceFiles[0].name);
+        const prevRole = lastDetectedRoles?.isCombined
+          ? 'combined'
+          : (lastDetectedRoles?.isSolutionOnly || lastDetectedRoles?.isKeyWithoutStems)
+            ? 'solution'
+            : (lastDetectedRoles?.hasExam && !lastDetectedRoles?.hasSolution)
+              ? 'exam'
+              : prevInfo.role;
+        const nextInfo = classifyHsaPdfFileName(pdfFiles[0].name);
+        const sameNum = prevInfo.examNum == null || nextInfo.examNum == null || prevInfo.examNum === nextInfo.examNum;
+        if (prevRole !== 'combined' && nextInfo.role !== 'combined' && prevRole !== nextInfo.role && sameNum) {
+          targetFiles = prevRole === 'exam' ? [uploadedSourceFiles[0], pdfFiles[0]] : [pdfFiles[0], uploadedSourceFiles[0]];
+        }
+      }
+      if (targetFiles.length > 2) {
+        status('Mỗi bộ đề PDF gồm 1 tệp Hướng dẫn giải độc lập, 1 tệp Đề+Giải gộp, hoặc tối đa 2 tệp (1 tệp Đề thi và 1 tệp Hướng dẫn giải). Để đăng tải nhiều đề cùng lúc, vui lòng dùng nút "Đăng tải nhiều đề".', true);
+        return;
+      }
+    }
+
+    const oversized = targetFiles.find((f) => f.size > 10 * 1024 * 1024);
     if (oversized) {
       status(`Tệp "${oversized.name}" vượt quá giới hạn 10 MB khi lưu trữ.`, true);
       return;
     }
-    if (!docxFiles.length) {
-      status('Vui lòng chọn tệp Word (.docx).', true);
+    if (!targetFiles.length) {
+      status('Vui lòng chọn tệp đề (.pdf hoặc .docx).', true);
       return;
     }
 
     importing = true;
+    closeAfterSingleStop = false;
+    singleAbortController = new AbortController();
     try {
-      status('Đang phân tích tệp Word…', false, 'loading');
-      const parsed = await parseWordExamFiles(docxFiles, { expectedExamType: examType });
-      if (!overlay.isConnected) {
+      status(
+        isPdfImport ? `Đang đọc và nhận diện cấu trúc bộ đề PDF ${examType.toUpperCase()}…` : 'Đang phân tích tệp Word…',
+        false,
+        'loading'
+      );
+      const parsed = isPdfImport
+        ? await parseHsaPdfExamFiles(targetFiles, {
+            expectedExamType: examType,
+            signal: singleAbortController.signal,
+            onProgress: ({ stage, page, total, isCombined }) => {
+              if (!overlay.isConnected) return;
+              const label = isCombined
+                ? (stage === 'solution_pages' ? 'Bộ đề full PDF – Phần Hướng dẫn giải' : 'Bộ đề full PDF – Phần Đề thi')
+                : (stage === 'solution_pages' ? 'Hướng dẫn giải PDF' : 'Đề thi PDF');
+              status(`Đang phân tích ${label} (trang ${page}/${total})…`, false, 'loading');
+            }
+          })
+        : await parseWordExamFiles(targetFiles, { expectedExamType: examType });
+      if (!overlay.isConnected || singleAbortController.signal.aborted) {
         status('');
         return;
       }
@@ -5128,12 +6463,82 @@ export function openWordExamUploadWorkspace({
         );
         return;
       }
+
+      // Chế độ gộp thông minh: khi đang mở một bộ đề đã lưu có sẵn câu hỏi và người dùng chọn thêm 1 tệp PDF Hướng dẫn giải
+      const isSolutionAttachMerge =
+        isPdfImport &&
+        pdfFiles.length === 1 &&
+        uploadedSourceFiles.length === 0 &&
+        !isNewExam &&
+        Array.isArray(questions) &&
+        questions.length > 0 &&
+        !parsed.detectedRoles?.isCombined &&
+        Boolean(parsed.detectedRoles?.isSolutionOnly || classifyHsaPdfFileName(pdfFiles[0].name).role === 'solution');
+
+      if (isSolutionAttachMerge && Array.isArray(parsed.questions) && parsed.questions.length > 0) {
+        const curNum = /^\d+$/.test(String(examCode || '').trim()) ? Number(examCode) : null;
+        const solNum = /^\d+$/.test(String(parsed.meta?.examCode || '').trim()) ? Number(parsed.meta.examCode) : null;
+        if (curNum != null && solNum != null && curNum !== solNum) {
+          status(
+            `Tệp Hướng dẫn giải "${pdfFiles[0].name}" thuộc Đề số ${parsed.meta.examCode}, không khớp với Mã đề ${examCode} đang mở.`,
+            true
+          );
+          return;
+        }
+        const solByOrig = new Map();
+        for (const sq of parsed.questions) {
+          if (sq?.origQNum != null) solByOrig.set(Number(sq.origQNum), sq);
+        }
+        const sameLen = parsed.questions.length === questions.length;
+        let matchedCount = 0;
+        const mergeErrors = [];
+        questions = questions.map((eq, idx) => {
+          const sq =
+            (eq?.origQNum != null ? solByOrig.get(Number(eq.origQNum)) : null) ||
+            (sameLen ? parsed.questions[idx] : null);
+          if (!sq) return eq;
+          matchedCount++;
+          const applied = applySolutionQuestionToExamQuestion(eq, sq, { examType });
+          if (applied.error) mergeErrors.push(applied.error);
+          return applied.question;
+        });
+        if (matchedCount > 0) {
+          uploadedSourceFiles = [pdfFiles[0]];
+          parseErrors = mergeErrors;
+          parseWarnings = (parsed.warnings || []).filter((w) => !/không lặp lại đề bài/i.test(w));
+          fileCounts = parsed.counts;
+          lastParseMode = parsed.parseMode || (examType === 'tsa' ? 'tsa_pdf' : 'hsa_pdf');
+          lastDetectedRoles = {
+            ...(lastDetectedRoles || {}),
+            hasExam: true,
+            hasSolution: true,
+            isCombined: false,
+            isSolutionOnly: false,
+            isKeyWithoutStems: false,
+            solutionFileName: pdfFiles[0].name
+          };
+          metaExpanded = false;
+          status(
+            mergeErrors.length
+              ? `Đã ghép ${matchedCount}/${questions.length} câu từ "${pdfFiles[0].name}" nhưng còn ${mergeErrors.length} lưu ý cần kiểm tra.`
+              : `Đã cập nhật đáp án và hướng dẫn giải cho ${matchedCount}/${questions.length} câu hỏi từ "${pdfFiles[0].name}".`,
+            mergeErrors.length > 0,
+            mergeErrors.length ? 'warning' : 'success'
+          );
+          render();
+          return;
+        }
+      }
       if (parsed.meta?.grade && [10, 11, 12].includes(Number(parsed.meta.grade))) {
         targetGrade = Number(parsed.meta.grade);
       }
       if (parsed.meta?.examCode) examCode = parsed.meta.examCode;
       if (parsed.meta?.title) {
         title = formatExamTitleDisplay(parsed.meta.title) || parsed.meta.title;
+      }
+      if (isPdfImport && parsed.meta?.examMode && ['full', 'section'].includes(parsed.meta.examMode)) {
+        examMode = parsed.meta.examMode;
+        allowPartialStructure = examMode === 'section';
       }
 
       const prevBySlotId = new Map();
@@ -5152,7 +6557,7 @@ export function openWordExamUploadWorkspace({
         const inherited = prevBySlotId.get(slotKey);
         return inherited ? { ...nq, questionCode: inherited.questionCode, version: inherited.version } : nq;
       });
-      uploadedSourceFiles = docxFiles.slice(0, 20);
+      uploadedSourceFiles = targetFiles.slice(0, 20);
       stagedSourceFiles = [];
       parseErrors = parsed.errors || [];
       parseWarnings = [...(parsed.warnings || [])];
@@ -5169,25 +6574,45 @@ export function openWordExamUploadWorkspace({
       }
       fileCounts = parsed.counts;
       lastParseMode = parsed.parseMode || 'template';
+      lastDetectedRoles = isPdfImport ? (parsed.detectedRoles || null) : null;
       selectedIdx = 0;
 
       if (questions.length > 0) {
         metaExpanded = false;
-        const modeLabel = lastParseMode === 'auto' ? 'Tự động nhận diện đề thường' : 'Theo mẫu chuẩn MC';
+        const modeLabel =
+          (lastParseMode === 'hsa_pdf' || lastParseMode === 'tsa_pdf')
+            ? (parsed.detectedRoles?.isCombined
+                ? `Bộ đề full Đề + Giải PDF ${examType.toUpperCase()}`
+                : parsed.detectedRoles?.isSolutionOnly
+                  ? `Hướng dẫn giải PDF ${examType.toUpperCase()}`
+                  : `Nhận diện trực tiếp PDF ${examType.toUpperCase()}`)
+            : lastParseMode === 'auto'
+              ? 'Tự động nhận diện đề thường'
+              : 'Theo mẫu chuẩn MC';
         if (parseErrors.length) {
-          status(`Đã đọc ${questions.length} câu (${modeLabel}). Xem lỗi nhận diện bên dưới.`, true);
+          status(`Đã đọc ${questions.length} câu (${modeLabel}). Xem lưu ý nhận diện bên dưới.`, true);
         } else {
-          status(`Đã nhận diện ${questions.length} câu (${modeLabel}) từ tệp Word "${docxFiles[0].name}".`, false, 'success');
+          const sourceLabel = targetFiles.map((f) => f.name).join(' + ');
+          status(`Đã nhận diện ${questions.length} câu (${modeLabel}) từ "${sourceLabel}".`, false, 'success');
         }
       } else {
         metaExpanded = true;
-        status('Không tìm thấy câu hỏi nào trong tệp Word. Hãy kiểm tra lại định dạng câu hỏi (Câu 1:, A., B., C., D. hoặc mẫu lệnh [CÂU]).', true);
+        status('Không tìm thấy câu hỏi nào trong tệp đã chọn. Hãy kiểm tra lại định dạng đề.', true);
       }
       render();
     } catch (err) {
-      status(err?.message || 'Không thể đọc tệp .docx. Hãy kiểm tra lại định dạng file.', true);
+      if (err?.name === 'AbortError' || singleAbortController?.signal?.aborted) {
+        status('Đã dừng đọc tệp đề.', false);
+      } else {
+        status(err?.message || 'Không thể đọc tệp đề đã chọn. Hãy kiểm tra lại định dạng file.', true);
+      }
     } finally {
       importing = false;
+      singleAbortController = null;
+      if (closeAfterSingleStop) {
+        closeAfterSingleStop = false;
+        destroyWorkspace();
+      }
     }
   }
 
@@ -5201,7 +6626,20 @@ export function openWordExamUploadWorkspace({
       status('Đề thi cần có ít nhất 1 câu hỏi.', true);
       return;
     }
+    const parsedSchedOpen = parseDatetimeLocalValue(scheduledOpensAtValue);
+    const parsedSchedClose = parseDatetimeLocalValue(scheduledClosesAtValue);
+    if (Number.isNaN(parsedSchedOpen) || Number.isNaN(parsedSchedClose)) {
+      status('Thời điểm hẹn giờ phát hành hoặc đóng đề không hợp lệ.', true);
+      return;
+    }
+    if (parsedSchedOpen && parsedSchedClose && parsedSchedClose <= parsedSchedOpen) {
+      status('Thời điểm đóng đề phải sau thời điểm phát hành đề.', true);
+      return;
+    }
     saving = true;
+    closeAfterSingleStop = false;
+    singleAbortController = new AbortController();
+    let shouldCloseNow = false;
     try {
       const saved = await uploadAndSavePracticeExam({
         api,
@@ -5216,9 +6654,12 @@ export function openWordExamUploadWorkspace({
         examCode,
         title,
         durationMinutes,
+        scheduledOpensAt: parsedSchedOpen,
+        scheduledClosesAt: parsedSchedClose,
         uploadedSourceFiles,
         stagedSourceFiles,
         questions,
+        signal: singleAbortController.signal,
         onProgress: ({ stage, completedCount, totalCount }) => {
           if (stage === 'staging') {
             status(`Đang tải dữ liệu bộ đề (${completedCount}/${totalCount} tệp)…`, false, 'loading');
@@ -5232,26 +6673,42 @@ export function openWordExamUploadWorkspace({
       stagedSourceFiles = saved.stagedSourceFiles;
       uploadedSourceFiles = [];
       questions = saved.questions;
+      const isFuturePublish = action === 'publish' && parsedSchedOpen && parsedSchedOpen > Date.now();
       status(
-        action === 'publish'
-          ? 'Đã phát hành đề thi lên Sảnh Phòng luyện!'
-          : 'Đã lưu bản nháp đề thi thành công.',
+        isFuturePublish
+          ? `Đã hẹn giờ phát hành đề lúc ${formatScheduleShortVi(parsedSchedOpen)}!`
+          : action === 'publish'
+            ? 'Đã phát hành đề thi lên Sảnh Phòng luyện!'
+            : 'Đã lưu bản nháp đề thi thành công.',
         false,
         'success'
       );
       if (typeof onSaved === 'function') await onSaved();
       if (openPreviewAfter && typeof onStartPreview === 'function') {
-        closeWorkspace();
+        shouldCloseNow = true;
+        destroyWorkspace();
         onStartPreview(examId, examType);
-      } else if (action === 'publish') {
-        closeWorkspace();
+      } else if (action === 'publish' || closeAfterSingleStop) {
+        shouldCloseNow = true;
+        destroyWorkspace();
       } else {
         render();
       }
     } catch (err) {
-      status(err?.message || 'Không thể lưu đề thi. Hãy kiểm tra lại các câu báo đỏ.', true);
+      if (err?.name === 'AbortError' || singleAbortController?.signal?.aborted) {
+        status('Đã dừng lưu đề và tự động dọn sạch tệp tạm.', false);
+      } else {
+        status(err?.message || 'Không thể lưu đề thi. Hãy kiểm tra lại các câu báo đỏ.', true);
+      }
     } finally {
       saving = false;
+      singleAbortController = null;
+      if (closeAfterSingleStop && !shouldCloseNow) {
+        closeAfterSingleStop = false;
+        destroyWorkspace();
+      } else {
+        closeAfterSingleStop = false;
+      }
     }
   }
 
@@ -5309,12 +6766,16 @@ export function openWordExamUploadWorkspace({
           {},
           h('span', {
             class: 'mc-label-full',
-            text: !isNewExam ? 'Chỉnh sửa & Rà soát Bộ đề' : 'Đăng tải Đề thi từ File Word (.docx)'
+            text: !isNewExam
+              ? 'Chỉnh sửa & Rà soát Bộ đề'
+              : (examType === 'hsa' || examType === 'tsa')
+                ? `Đăng tải Đề thi ${examType.toUpperCase()} (PDF / Word)`
+                : 'Đăng tải Đề thi từ File Word (.docx)'
           }),
           h('span', {
             class: 'mc-label-short',
             'aria-hidden': 'true',
-            text: !isNewExam ? 'Sửa bộ đề' : 'Đăng đề Word'
+            text: !isNewExam ? 'Sửa bộ đề' : (examType === 'hsa' || examType === 'tsa') ? `Đăng đề ${examType.toUpperCase()}` : 'Đăng đề Word'
           })
         )
       ),
@@ -5365,25 +6826,33 @@ export function openWordExamUploadWorkspace({
           h('span', { class: 'mc-label-full', text: 'Làm thử như học sinh' }),
           h('span', { class: 'mc-label-short', 'aria-hidden': 'true', text: 'Làm thử' })
         ),
-        h(
-          'button',
-          {
-            type: 'button',
-            class: 'mc-btn mc-btn-primary',
-            'aria-label': 'Phát hành chính thức',
-            title: 'Phát hành chính thức',
-            onclick: () => saveExam('publish', { openPreviewAfter: false })
-          },
-          h('span', { class: 'mc-label-full', text: 'Phát hành chính thức' }),
-          h('span', { class: 'mc-label-short', 'aria-hidden': 'true', text: 'Phát hành' })
-        )
+        (() => {
+          const parsedOpenPreview = parseDatetimeLocalValue(scheduledOpensAtValue);
+          const isScheduledFuture = Boolean(parsedOpenPreview && !Number.isNaN(parsedOpenPreview) && parsedOpenPreview > Date.now());
+          return h(
+            'button',
+            {
+              type: 'button',
+              class: 'mc-btn mc-btn-primary',
+              'aria-label': isScheduledFuture ? 'Hẹn giờ phát hành' : 'Phát hành chính thức',
+              title: isScheduledFuture ? 'Hẹn giờ phát hành' : 'Phát hành chính thức',
+              onclick: () => saveExam('publish', { openPreviewAfter: false })
+            },
+            h('span', { class: 'mc-label-full', text: isScheduledFuture ? 'Hẹn giờ phát hành' : 'Phát hành chính thức' }),
+            h('span', { class: 'mc-label-short', 'aria-hidden': 'true', text: isScheduledFuture ? 'Hẹn phát hành' : 'Phát hành' })
+          );
+        })()
       )
     );
 
-    // Thanh cấu hình thông tin đề & Tải file mẫu .docx
+    // Thanh cấu hình thông tin đề & Tải tệp nguồn (.pdf / .docx)
     const fileInput = h('input', {
       type: 'file',
-      accept: '.docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      accept:
+        (examType === 'hsa' || examType === 'tsa')
+          ? '.pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+          : '.docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      multiple: examType === 'hsa' || examType === 'tsa',
       hidden: true,
       onchange: (e) => {
         const files = Array.from(e.target.files || []);
@@ -5392,14 +6861,100 @@ export function openWordExamUploadWorkspace({
       }
     });
 
-    const activeSpec = EXAM_FORM_SPECS[examType] || EXAM_FORM_SPECS.thptqg;
+    const summaryTitleText = title.trim() || `Đề thi ${examType.toUpperCase()} mới`;
+    const summaryScopeLabel =
+      examType === 'thptqg'
+        ? `Khối ${targetGrade}`
+        : examMode === 'section'
+          ? 'Đề lẻ'
+          : 'Đề chung';
+    const summaryCodeLabel = `Mã ${(examCode || '').trim() || '01'}`;
+    const summaryDurationLabel = `${durationMinutes} phút`;
+    const summaryScheduleLabel =
+      scheduledOpensAtValue && scheduledClosesAtValue
+        ? 'Đã hẹn mở & đóng'
+        : scheduledOpensAtValue
+          ? 'Đã hẹn giờ mở'
+          : scheduledClosesAtValue
+            ? 'Đã hẹn giờ đóng'
+            : '';
 
     const metaBar = h(
       'section',
-      { class: 'mc-upload-meta-bar' },
+      { class: `mc-upload-meta-bar${!metaExpanded ? ' is-collapsed' : ''}` },
       h(
         'div',
-        { class: 'mc-upload-meta-grid' },
+        { class: 'mc-upload-meta-summary-row' },
+        h(
+          'div',
+          { class: 'mc-upload-meta-summary-info' },
+          h('strong', {
+            class: 'mc-upload-meta-summary-title',
+            text: summaryTitleText,
+            title: summaryTitleText
+          }),
+          h(
+            'div',
+            { class: 'mc-upload-meta-summary-pills' },
+            h('span', { class: 'mc-struct-pill', text: summaryScopeLabel }),
+            h('span', { class: 'mc-struct-pill', text: summaryCodeLabel }),
+            h('span', { class: 'mc-struct-pill', text: summaryDurationLabel }),
+            summaryScheduleLabel
+              ? h('span', { class: 'mc-struct-pill is-ok', text: summaryScheduleLabel })
+              : null,
+            allowPartialStructure
+              ? h('span', { class: 'mc-struct-pill', text: 'Đề rút gọn' })
+              : null
+          )
+        ),
+        h(
+          'div',
+          { class: 'mc-upload-meta-summary-actions' },
+          h(
+            'button',
+            {
+              type: 'button',
+              class: 'mc-btn mc-btn-primary mc-btn-sm',
+              'aria-label': (examType === 'hsa' || examType === 'tsa') ? 'Chọn đề PDF / Word (.pdf, .docx)' : 'Chọn tệp Word (.docx)',
+              onclick: () => fileInput.click()
+            },
+            uiIcon('fileText', 15),
+            h('span', { text: (examType === 'hsa' || examType === 'tsa') ? 'Chọn đề PDF / Word' : 'Chọn tệp Word (.docx)' })
+          ),
+          h(
+            'button',
+            {
+              type: 'button',
+              class: 'mc-btn mc-btn-outline mc-btn-sm',
+              'aria-label': 'Thêm câu thủ công',
+              onclick: addNewBlankQuestion
+            },
+            h('span', { text: '+ Thêm câu thủ công' })
+          ),
+          h(
+            'button',
+            {
+              type: 'button',
+              class: 'mc-btn mc-btn-outline mc-btn-sm mc-meta-expand-btn',
+              'aria-expanded': 'false',
+              'aria-label': 'Mở rộng cấu hình thông tin đề',
+              title: 'Mở rộng cấu hình thông tin đề',
+              onclick: () => {
+                metaExpanded = true;
+                render();
+              }
+            },
+            h('span', { text: 'Mở rộng' }),
+            uiIcon('chevronDown', 16)
+          )
+        )
+      ),
+      h(
+        'div',
+        { class: 'mc-upload-meta-expanded-body' },
+        h(
+          'div',
+          { class: 'mc-upload-meta-grid' },
         examType === 'thptqg'
           ? h(
               'label',
@@ -5484,6 +7039,100 @@ export function openWordExamUploadWorkspace({
       ),
       h(
         'div',
+        { class: 'mc-upload-schedule-grid' },
+        h(
+          'div',
+          { class: 'mc-field-label' },
+          h('label', { class: 'mc-schedule-label', for: 'sched-upload-open', text: 'Hẹn giờ phát hành (tuỳ chọn · để trống = mở ngay)' }),
+          h(
+            'div',
+            { class: 'mc-schedule-input-row' },
+            h('input', {
+              id: 'sched-upload-open',
+              type: 'datetime-local',
+              class: 'mc-input',
+              value: scheduledOpensAtValue,
+              onchange: (e) => {
+                scheduledOpensAtValue = e.target.value;
+                render();
+              }
+            }),
+            scheduledOpensAtValue
+              ? h(
+                  'button',
+                  {
+                    type: 'button',
+                    class: 'mc-btn mc-btn-outline mc-schedule-clear-btn',
+                    onclick: () => {
+                      scheduledOpensAtValue = '';
+                      render();
+                    }
+                  },
+                  'Xóa'
+                )
+              : null
+          )
+        ),
+        h(
+          'div',
+          { class: 'mc-field-label' },
+          h('label', { class: 'mc-schedule-label', for: 'sched-upload-close', text: 'Hẹn giờ đóng đề (tuỳ chọn · để trống = không đóng)' }),
+          h(
+            'div',
+            { class: 'mc-schedule-input-row' },
+            h('input', {
+              id: 'sched-upload-close',
+              type: 'datetime-local',
+              class: 'mc-input',
+              value: scheduledClosesAtValue,
+              onchange: (e) => {
+                scheduledClosesAtValue = e.target.value;
+                render();
+              }
+            }),
+            scheduledClosesAtValue
+              ? h(
+                  'button',
+                  {
+                    type: 'button',
+                    class: 'mc-btn mc-btn-outline mc-schedule-clear-btn',
+                    onclick: () => {
+                      scheduledClosesAtValue = '';
+                      render();
+                    }
+                  },
+                  'Xóa'
+                )
+              : null
+          )
+        )
+      ),
+      h(
+        'label',
+        {
+          class: 'mc-inline-check mc-upload-partial-card',
+          title: 'Cho phép phát hành đề rút gọn / đề chuyên đề (không bắt buộc đủ số câu chuẩn)'
+        },
+        h('input', {
+          type: 'checkbox',
+          checked: allowPartialStructure,
+          onchange: (e) => {
+            allowPartialStructure = e.target.checked;
+            render();
+          }
+        }),
+        h('span', {
+          class: 'mc-label-full',
+          text: 'Cho phép phát hành đề rút gọn / đề chuyên đề (không bắt buộc đủ số câu chuẩn)'
+        }),
+        h('span', {
+          class: 'mc-label-short',
+          'aria-hidden': 'true',
+          text: 'Cho phép phát hành đề rút gọn / chuyên đề'
+        })
+      ),
+      h(
+        'div',
         { class: 'mc-upload-template-strip' },
         h(
           'div',
@@ -5493,13 +7142,13 @@ export function openWordExamUploadWorkspace({
             {
               type: 'button',
               class: 'mc-btn mc-btn-primary',
-              'aria-label': 'Chọn tệp Word (.docx)',
-              title: 'Chọn tệp Word (.docx)',
+              'aria-label': (examType === 'hsa' || examType === 'tsa') ? 'Chọn đề PDF / Word (.pdf, .docx)' : 'Chọn tệp Word (.docx)',
+              title: (examType === 'hsa' || examType === 'tsa') ? 'Chọn tệp PDF (Hướng dẫn giải độc lập, Đề+Giải gộp, hoặc cặp Đề + Giải) hoặc tệp Word (.docx)' : 'Chọn tệp Word (.docx)',
               onclick: () => fileInput.click()
             },
             uiIcon('fileText'),
-            h('span', { class: 'mc-label-full', text: 'Chọn tệp Word (.docx)' }),
-            h('span', { class: 'mc-label-short', 'aria-hidden': 'true', text: 'Chọn file Word' })
+            h('span', { class: 'mc-label-full', text: (examType === 'hsa' || examType === 'tsa') ? 'Chọn đề PDF / Word' : 'Chọn tệp Word (.docx)' }),
+            h('span', { class: 'mc-label-short', 'aria-hidden': 'true', text: (examType === 'hsa' || examType === 'tsa') ? 'Chọn PDF/Word' : 'Chọn file Word' })
           ),
           h(
             'button',
@@ -5512,47 +7161,25 @@ export function openWordExamUploadWorkspace({
             },
             h('span', { class: 'mc-label-full', text: '+ Thêm câu thủ công' }),
             h('span', { class: 'mc-label-short', 'aria-hidden': 'true', text: '+ Thêm câu' })
-          ),
-          h(
-            'button',
-            {
-              type: 'button',
-              class: 'mc-btn mc-btn-ai',
-              onclick: openAiGuideFromWorkspace
-            },
-            uiIcon('sparkle', 16),
-            h('span', { text: 'Hướng dẫn AI' })
-          ),
-          h(
-            'a',
-            {
-              href: activeSpec.templateHref,
-              download: activeSpec.templateFileName,
-              class: `mc-template-link is-${examType} is-active`,
-              'aria-label': `Mẫu Word ${activeSpec.shortLabel}`,
-              title: `Mẫu Word ${activeSpec.shortLabel}`
-            },
-            h('span', { class: 'mc-label-full', text: `⬇ Mẫu Word ${activeSpec.shortLabel}` }),
-            h('span', { class: 'mc-label-short', 'aria-hidden': 'true', text: `⬇ Mẫu ${activeSpec.shortLabel}` })
-          ),
-          h(
-            'label',
-            {
-              class: 'mc-inline-check',
-              title: 'Cho phép phát hành đề rút gọn / đề chuyên đề (không bắt buộc đủ số câu chuẩn)'
-            },
-            h('input', {
-              type: 'checkbox',
-              checked: allowPartialStructure,
-              onchange: (e) => {
-                allowPartialStructure = e.target.checked;
-                render();
-              }
-            }),
-            h('span', { class: 'mc-label-full', text: 'Đề rút gọn / chuyên đề' }),
-            h('span', { class: 'mc-label-short', 'aria-hidden': 'true', text: 'Đề rút gọn' })
           )
+        ),
+        h(
+          'button',
+          {
+            type: 'button',
+            class: 'mc-btn mc-btn-outline mc-meta-collapse-btn',
+            'aria-expanded': 'true',
+            'aria-label': 'Thu gọn cấu hình thông tin đề',
+            title: 'Thu gọn cấu hình thông tin đề',
+            onclick: () => {
+              metaExpanded = false;
+              render();
+            }
+          },
+          h('span', { text: 'Thu gọn' }),
+          uiIcon('chevronUp', 16)
         )
+      )
       )
     );
 
@@ -5601,36 +7228,47 @@ export function openWordExamUploadWorkspace({
                 'button',
                 {
                   type: 'button',
-                  class: `mc-btn mc-btn-outline mc-btn-sm${metaExpanded ? ' is-active' : ''}`,
+                  class: `mc-btn mc-btn-outline mc-btn-sm mc-status-meta-toggle-btn${metaExpanded ? ' is-active is-expanded-state' : ''}`,
                   'aria-expanded': String(metaExpanded),
                   onclick: () => {
                     metaExpanded = !metaExpanded;
                     render();
                   }
                 },
-                metaExpanded
+                ...(metaExpanded
                   ? [
-                      h('span', { class: 'mc-label-full', text: '▲ Thu gọn thông tin đề' }),
-                      h('span', { class: 'mc-label-short', text: '▲ Thu gọn' })
+                      h('span', { class: 'mc-label-full', text: 'Thu gọn thông tin đề' }),
+                      h('span', { class: 'mc-label-short', text: 'Thu gọn' }),
+                      uiIcon('chevronUp', 15)
                     ]
                   : [
                       h('span', {
                         class: 'mc-label-full',
-                        text: `⚙ Thông tin đề (${examType.toUpperCase()} · Mã ${examCode || '01'} · ${durationMinutes}p)`
+                        text: `Thông tin đề (${examType.toUpperCase()} · Mã ${examCode || '01'} · ${durationMinutes}p)`
                       }),
-                      h('span', { class: 'mc-label-short', text: '⚙ Thông tin đề' })
-                    ]
+                      h('span', { class: 'mc-label-short', text: 'Thông tin đề' }),
+                      uiIcon('chevronDown', 15)
+                    ])
               ),
               !metaExpanded
                 ? h(
                     'button',
                     {
                       type: 'button',
-                      class: 'mc-btn mc-btn-outline mc-btn-sm',
+                      class: `mc-btn mc-btn-sm ${(examType === 'hsa' || examType === 'tsa') && ((lastDetectedRoles?.hasExam && !lastDetectedRoles?.hasSolution) || lastDetectedRoles?.isKeyWithoutStems) ? 'mc-btn-primary' : 'mc-btn-outline'}`,
                       onclick: () => fileInput.click()
                     },
                     uiIcon('fileText', 15),
-                    h('span', { text: 'Nhập Word' })
+                    h('span', {
+                      text:
+                        (examType === 'hsa' || examType === 'tsa')
+                          ? (lastDetectedRoles?.hasExam && !lastDetectedRoles?.hasSolution
+                              ? '+ Chọn thêm file Key (.pdf)'
+                              : lastDetectedRoles?.isKeyWithoutStems
+                                ? '+ Chọn thêm file Đề (.pdf)'
+                                : 'Nhập PDF / Word')
+                          : 'Nhập Word'
+                    })
                   )
                 : null,
               !metaExpanded
@@ -5690,7 +7328,7 @@ export function openWordExamUploadWorkspace({
         : null,
       parseWarnings.length
         ? h('details', { class: 'mc-upload-errors-box' },
-            h('summary', { text: `${parseWarnings.length} cảnh báo khi đọc Word` }),
+            h('summary', { text: `${parseWarnings.length} cảnh báo nhận diện đề` }),
             ...parseWarnings.map(message => h('div', { text: message })))
         : null
     );
@@ -5715,21 +7353,40 @@ export function openWordExamUploadWorkspace({
           onclick: () => fileInput.click()
         },
         h('div', { class: 'mc-dropzone-icon' }, uiIcon('uploadCloud', 34)),
-        h('h3', { text: 'Kéo thả hoặc chọn tệp Word (.docx) đề thi' }),
+        h('h3', {
+          text:
+            examType === 'hsa' || examType === 'tsa'
+              ? `Kéo thả hoặc chọn tệp PDF Bộ đề ${examType.toUpperCase()} (Full đề + Key, cặp Full đề + Key, hoặc file Key) / Word (.docx)`
+              : 'Kéo thả hoặc chọn tệp Word (.docx) đề thi'
+        }),
         h(
           'div',
           { class: 'mc-dropzone-methods-box' },
-          h(
-            'div',
-            { class: 'mc-dropzone-method-item is-recommended' },
-            h('strong', { text: 'Cách 1 · Trợ lý soạn đề bằng AI' }),
-            h('span', { text: 'Chuẩn hóa công thức LaTeX $...$, bảng biểu và đủ 6 dạng câu hỏi.' })
-          ),
+          examType === 'hsa'
+            ? h(
+                'div',
+                { class: 'mc-dropzone-method-item is-recommended' },
+                h('strong', { text: 'Cách 1 · Đăng trực tiếp PDF HSA (Full đề + Key / Cặp Full đề + Key / File Key)' }),
+                h('span', { text: 'Chọn 1 tệp Full đề + Key, cặp Full đề + Hướng dẫn giải, hoặc 1 tệp Hướng dẫn giải (.pdf) — tự nhận diện đủ 235 câu, LaTeX, bảng, hình vẽ, đáp án và lời giải.' })
+              )
+            : examType === 'tsa'
+              ? h(
+                  'div',
+                  { class: 'mc-dropzone-method-item is-recommended' },
+                  h('strong', { text: 'Cách 1 · Đăng trực tiếp PDF TSA (Full đề + Key / Cặp Full đề + Key)' }),
+                  h('span', { text: 'Chọn 1 tệp Full đề + Key hoặc cặp Full đề + Hướng dẫn giải (.pdf) — tự nhận diện đủ 100 câu, 8 ngữ liệu, bảng/biểu đồ, 5 dạng câu hỏi (Chọn 1, Chọn nhiều, Đúng/Sai, Điền đáp án, Kéo thả) và lời giải.' })
+                )
+              : h(
+                  'div',
+                  { class: 'mc-dropzone-method-item is-recommended' },
+                  h('strong', { text: 'Cách 1 · Trợ lý soạn đề bằng AI' }),
+                  h('span', { text: 'Chuẩn hóa công thức LaTeX $...$, bảng biểu và đủ 6 dạng câu hỏi.' })
+                ),
           h(
             'div',
             { class: 'mc-dropzone-method-item' },
-            h('strong', { text: 'Cách 2 · Tự động nhận diện đề Word bình thường' }),
-            h('span', { text: 'Tải trực tiếp .docx sẵn có (Câu 1, A/B/C/D, đáp án cuối đề hoặc gạch chân).' })
+            h('strong', { text: 'Cách 2 · Tệp Word (.docx) theo mẫu MC hoặc đề thường' }),
+            h('span', { text: 'Tải trực tiếp .docx sẵn có (Câu 1, A/B/C/D, đáp án cuối đề hoặc mẫu lệnh [CÂU]).' })
           )
         ),
         h(
@@ -5743,7 +7400,12 @@ export function openWordExamUploadWorkspace({
             }
           },
           uiIcon('fileText', 16),
-          h('span', { text: 'Chọn tệp Word (.docx)' })
+          h('span', {
+            text:
+              examType === 'hsa' || examType === 'tsa'
+                ? `Chọn PDF ${examType.toUpperCase()} / tệp Word`
+                : 'Chọn tệp Word (.docx)'
+          })
         )
       );
 
@@ -5774,95 +7436,151 @@ export function openWordExamUploadWorkspace({
     selectedIdx = safeIdx;
     const activeQ = questions[safeIdx];
 
-    const leftNav = h('aside', { class: 'mc-upload-q-list' });
+    const getOpenReportsForQuestion = (q, qIndex) => {
+      if (!openReports.length || !q) return [];
+      const code = q.questionCode || q.question_code || '';
+      const ord = Number(q.order || q.displayNumber || qIndex + 1);
+      return openReports.filter(
+        (r) =>
+          (q.id && r.questionId === q.id) ||
+          (code && r.question_code === code) ||
+          (!r.question_code && ord > 0 && Number(r.question_order) === ord)
+      );
+    };
+
+    const reportedQuestionCount = questions.filter((q, idx) => getOpenReportsForQuestion(q, idx).length > 0).length;
+    const qNormQuery = questionSearchQuery.trim().toLowerCase();
+    const visibleItems = [];
     questions.forEach((q, idx) => {
-      const isSelected = idx === safeIdx;
-      const secBadge = (q.section || 'part_1').replace('part_', 'P');
-      const subjBadge = q.subject ? ` · ${SUBJECT_LABELS[q.subject] || q.subject}` : '';
-      leftNav.append(
-        h(
+      const qReports = getOpenReportsForQuestion(q, idx);
+      if (onlyReportedFilter && !qReports.length) return;
+      if (qNormQuery) {
+        const numStr = `câu ${idx + 1}`;
+        const codeStr = String(q.questionCode || q.question_code || '').toLowerCase();
+        const promptStr = String(q.prompt || '').toLowerCase();
+        const matchNum =
+          String(idx + 1) === qNormQuery ||
+          numStr.includes(qNormQuery) ||
+          codeStr.includes(qNormQuery) ||
+          promptStr.includes(qNormQuery);
+        if (!matchNum) return;
+      }
+      visibleItems.push({ q, idx, qReports });
+    });
+
+    const searchInput = h('input', {
+      type: 'search',
+      class: 'mc-input mc-upload-q-search-input',
+      value: questionSearchQuery,
+      placeholder: 'Tìm câu số, #MC, nội dung...',
+      'aria-label': 'Tìm câu hỏi trong đề',
+      oninput: (e) => {
+        const caret = e.target.selectionStart;
+        questionSearchQuery = e.target.value;
+        renderListOnly();
+      }
+    });
+
+    const leftNav = h('aside', { class: 'mc-upload-q-list' });
+    const renderListOnly = () => {
+      leftNav.replaceChildren();
+      const normQ = questionSearchQuery.trim().toLowerCase();
+      let matchCount = 0;
+      questions.forEach((q, idx) => {
+        const qReports = getOpenReportsForQuestion(q, idx);
+        if (onlyReportedFilter && !qReports.length) return;
+        if (normQ) {
+          const codeStr = String(q.questionCode || q.question_code || '').toLowerCase();
+          const promptStr = String(q.prompt || '').toLowerCase();
+          const match =
+            String(idx + 1) === normQ ||
+            `câu ${idx + 1}`.includes(normQ) ||
+            codeStr.includes(normQ) ||
+            promptStr.includes(normQ);
+          if (!match) return;
+        }
+        matchCount++;
+        const isSelected = idx === safeIdx;
+        const secBadge = (q.section || 'part_1').replace('part_', 'P');
+        const subjBadge = q.subject ? ` · ${SUBJECT_LABELS[q.subject] || q.subject}` : '';
+        const qCodeBadge = q.questionCode ? ` · #${q.questionCode}` : '';
+        const itemBtn = h(
           'button',
           {
             type: 'button',
-            class: `mc-upload-q-item${isSelected ? ' is-active' : ''}`,
+            class: `mc-upload-q-item${isSelected ? ' is-active' : ''}${qReports.length ? ' has-open-report' : ''}`,
+            'data-q-idx': String(idx),
             onclick: () => {
               selectedIdx = idx;
+              pendingScrollToSelected = false;
               render();
             }
           },
           h(
             'div',
             { class: 'mc-upload-q-item-top' },
-            h('strong', { text: `Câu ${idx + 1}` }),
-            h('span', { class: 'mc-upload-q-meta', text: `${secBadge}${subjBadge} · ${QUESTION_TYPE_LABELS[q.type] || q.type}` })
+            h(
+              'span',
+              { class: 'mc-upload-q-title-wrap' },
+              h('strong', { text: `Câu ${idx + 1}` }),
+              qReports.length
+                ? h('span', {
+                    class: 'mc-upload-q-report-pill',
+                    title: `${qReports.length} báo lỗi đang mở`,
+                    text: `${qReports.length} lỗi`
+                  })
+                : null
+            ),
+            h('span', { class: 'mc-upload-q-meta', text: `${secBadge}${subjBadge}${qCodeBadge}` })
           ),
           h('div', {
             class: 'mc-upload-q-snippet',
             text: formatQuestionPreviewSnippet(q.prompt).slice(0, 90)
           })
-        )
-      );
-    });
+        );
+        leftNav.append(itemBtn);
+      });
+      if (matchCount === 0) {
+        leftNav.append(
+          h('p', {
+            class: 'meta mc-upload-q-empty',
+            text: onlyReportedFilter ? 'Không còn câu hỏi nào đang có báo lỗi mở.' : 'Không tìm thấy câu hỏi phù hợp.'
+          })
+        );
+      }
+    };
+    renderListOnly();
+
+    const searchWrap = h(
+      'div',
+      { class: 'mc-upload-q-search-wrap' },
+      h(
+        'div',
+        { class: 'mc-upload-q-search-field' },
+        uiIcon('search', 15),
+        searchInput
+      ),
+      reportedQuestionCount > 0 || onlyReportedFilter
+        ? h(
+            'button',
+            {
+              type: 'button',
+              class: `mc-btn mc-btn-outline mc-btn-xs mc-upload-q-filter-btn${onlyReportedFilter ? ' is-active' : ''}`,
+              onclick: () => {
+                onlyReportedFilter = !onlyReportedFilter;
+                renderListOnly();
+              }
+            },
+            uiIcon('flag', 13),
+            h('span', { text: `Báo lỗi (${reportedQuestionCount})` })
+          )
+        : null
+    );
+    const leftSidebar = h('div', { class: 'mc-upload-q-sidebar' }, searchWrap, leftNav);
 
     // Khung Xem trước & Chỉnh sửa câu hỏi đang chọn
     const previewBox = h('div', { class: 'mc-upload-live-preview' });
-    const renderLivePreview = () => {
-      previewBox.replaceChildren();
-      previewBox.append(
-        h(
-          'div',
-          { class: 'mc-preview-head' },
-          h('strong', { text: `Xem trước hiển thị Câu ${safeIdx + 1}` }),
-          activeQ.questionCode ? h('span', { class: 'mc-q-code-badge', text: `#${activeQ.questionCode}` }) : null
-        )
-      );
-      if (activeQ.passageContent) {
-        const pBlock = h('div', { class: 'mc-passage-box' });
-        const pBody = h('div', { class: 'mc-passage-body' });
-        renderRichMathBlock(pBody, activeQ.passageContent, activeQ.passageMedia || []);
-        pBlock.append(h('div', { class: 'mc-passage-badge', text: 'NGỮ LIỆU CỤM CÂU HỎI' }), pBody);
-        previewBox.append(pBlock);
-      }
-      const pPrompt = h('div', { class: 'mc-q-prompt' });
-      if (activeQ.type === 'fill_blank' || activeQ.type === 'drag_drop') {
-        renderInteractivePromptWithBlanks(pPrompt, activeQ, [], null, { readOnly: true });
-      } else {
-        renderRichMathBlock(pPrompt, activeQ.prompt, activeQ.media || [], { otherMediaFields: [...(activeQ.options || []), ...(activeQ.statements || [])] });
-      }
-      previewBox.append(pPrompt);
-
-      if (activeQ.type === 'single' || activeQ.type === 'multiple') {
-        const letters = ['A', 'B', 'C', 'D', 'E', 'F'];
-        const optWrap = h('div', { class: 'mc-sol-options-grid' });
-        (activeQ.options || []).forEach((optText, oIdx) => {
-          const letKey = letters[oIdx];
-          const isCorr =
-            activeQ.type === 'single'
-              ? activeQ.answer === letKey
-              : Array.isArray(activeQ.answers) && activeQ.answers.includes(letKey);
-          const optNode = h('div', { class: 'mc-opt-text' });
-          renderRichMathBlock(optNode, optText, activeQ.media || [], { appendUnreferenced: false });
-          optWrap.append(
-            h(
-              'div',
-              { class: `mc-sol-option-item${isCorr ? ' is-correct-opt' : ''}` },
-              h('span', { class: 'mc-opt-letter', text: letKey }),
-              optNode,
-              isCorr ? h('span', { class: 'mc-opt-tag is-corr', text: 'Đáp án đúng' }) : null
-            )
-          );
-        });
-        previewBox.append(optWrap);
-      }
-
-      if (activeQ.solution) {
-        const solPreview = h('div', { class: 'mc-sol-explanation' });
-        const solBody = h('div', { class: 'mc-sol-explanation-body' });
-        renderRichMathBlock(solBody, activeQ.solution, activeQ.media || [], { onlySolutionMedia: true });
-        solPreview.append(h('div', { class: 'mc-sol-explanation-title', text: 'LỜI GIẢI CHI TIẾT' }), solBody);
-        previewBox.append(solPreview);
-      }
-    };
+    const renderLivePreview = () => renderSingleQuestionPreview(previewBox, activeQ, safeIdx + 1);
 
     const promptTextarea = h('textarea', {
       class: 'mc-input mc-textarea',
@@ -5888,204 +7606,88 @@ export function openWordExamUploadWorkspace({
       }
     });
 
-    // Bộ chỉnh sửa phương án / đáp án theo từng dạng câu
-    const typeSpecificEditor = h('div', { class: 'mc-type-specific-editor' });
-    if (activeQ.type === 'single') {
-      const letters = ['A', 'B', 'C', 'D'];
-      if (!Array.isArray(activeQ.options) || activeQ.options.length < 4) {
-        activeQ.options = ['Phương án A', 'Phương án B', 'Phương án C', 'Phương án D'];
-      }
-      letters.forEach((letKey, oIdx) => {
-        typeSpecificEditor.append(
-          h(
-            'div',
-            { class: 'mc-opt-edit-row' },
-            h(
-              'label',
-              { class: 'mc-radio-corr' },
-              h('input', {
-                type: 'radio',
-                name: 'single_corr',
-                checked: activeQ.answer === letKey,
-                onchange: () => {
-                  activeQ.answer = letKey;
-                  renderLivePreview();
-                }
-              }),
-              `[${letKey}] Đúng`
-            ),
-            h('input', {
-              type: 'text',
-              class: 'mc-input',
-              value: activeQ.options[oIdx] || '',
-              oninput: (e) => {
-                activeQ.options[oIdx] = e.target.value;
-                renderLivePreview();
-              }
-            })
-          )
-        );
-      });
-    } else if (activeQ.type === 'multiple') {
-      const letters = ['A', 'B', 'C', 'D', 'E', 'F'];
-      if (!Array.isArray(activeQ.options) || activeQ.options.length < 2) {
-        activeQ.options = ['', '', '', ''];
-      }
-      if (!Array.isArray(activeQ.answers)) activeQ.answers = ['A'];
-      activeQ.options.forEach((optVal, oIdx) => {
-        const letKey = letters[oIdx];
-        typeSpecificEditor.append(
-          h(
-            'div',
-            { class: 'mc-opt-edit-row' },
-            h(
-              'label',
-              { class: 'mc-radio-corr' },
-              h('input', {
-                type: 'checkbox',
-                checked: activeQ.answers.includes(letKey),
-                onchange: (e) => {
-                  const s = new Set(activeQ.answers);
-                  if (e.target.checked) s.add(letKey);
-                  else s.delete(letKey);
-                  activeQ.answers = [...s].sort();
-                  renderLivePreview();
-                }
-              }),
-              `[${letKey}]`
-            ),
-            h('input', {
-              type: 'text',
-              class: 'mc-input',
-              value: optVal || '',
-              oninput: (e) => {
-                activeQ.options[oIdx] = e.target.value;
-                renderLivePreview();
-              }
-            })
-          )
-        );
-      });
-    } else if (activeQ.type === 'true_false') {
-      if (!Array.isArray(activeQ.statements) || !activeQ.statements.length) {
-        activeQ.statements = ['Mệnh đề a', 'Mệnh đề b', 'Mệnh đề c', 'Mệnh đề d'];
-        activeQ.answers = [true, false, true, true];
-      }
-      activeQ.statements.forEach((stVal, sIdx) => {
-        const letKey = String.fromCharCode(97 + sIdx);
-        typeSpecificEditor.append(
-          h(
-            'div',
-            { class: 'mc-opt-edit-row' },
-            h(
-              'select',
-              {
-                class: 'mc-select is-compact',
-                onchange: (e) => {
-                  activeQ.answers[sIdx] = e.target.value === 'true';
-                  renderLivePreview();
-                }
-              },
-              h('option', { value: 'true', selected: activeQ.answers?.[sIdx] === true, text: `Ý ${letKey}: Đúng` }),
-              h('option', { value: 'false', selected: activeQ.answers?.[sIdx] === false, text: `Ý ${letKey}: Sai` })
-            ),
-            h('input', {
-              type: 'text',
-              class: 'mc-input',
-              value: stVal || '',
-              oninput: (e) => {
-                activeQ.statements[sIdx] = e.target.value;
-                renderLivePreview();
-              }
-            })
-          )
-        );
-      });
-    } else if (activeQ.type === 'short') {
-      typeSpecificEditor.append(
-        h(
-          'label',
-          { class: 'mc-field-label' },
-          h('span', { text: 'Đáp án đúng (ngăn cách nhiều cách ghi bằng dấu | , ví dụ: 2,5 | 5/2)' }),
-          h('input', {
-            type: 'text',
-            class: 'mc-input',
-            value: (activeQ.accepted || []).join(' | '),
-            oninput: (e) => {
-              activeQ.accepted = e.target.value
-                .split('|')
-                .map((s) => s.trim())
-                .filter(Boolean);
-              renderLivePreview();
-            }
-          })
-        )
-      );
-    } else if (activeQ.type === 'fill_blank') {
-      const blanks = Array.isArray(activeQ.blanks) ? activeQ.blanks : [{ accepted: [''], kind: 'text' }];
-      activeQ.blanks = blanks;
-      blanks.forEach((bObj, bIdx) => {
-        typeSpecificEditor.append(
-          h(
-            'label',
-            { class: 'mc-field-label' },
-            h('span', { text: `Đáp án ô trống {{${bIdx + 1}}} (ngăn nhiều cách viết bằng dấu | )` }),
-            h('input', {
-              type: 'text',
-              class: 'mc-input',
-              value: (bObj.accepted || []).join(' | '),
-              oninput: (e) => {
-                bObj.accepted = e.target.value
-                  .split('|')
-                  .map((s) => s.trim())
-                  .filter(Boolean);
-              }
-            })
-          )
-        );
-      });
-    } else if (activeQ.type === 'drag_drop') {
-      typeSpecificEditor.append(
-        h(
-          'label',
-          { class: 'mc-field-label' },
-          h('span', { text: 'Danh sách thẻ [THẺ] T1, T2, ... (mỗi dòng 1 thẻ)' }),
-          h('textarea', {
-            class: 'mc-input mc-textarea',
-            rows: 3,
-            value: (activeQ.cards || []).join('\n'),
-            oninput: (e) => {
-              activeQ.cards = e.target.value
-                .split('\n')
-                .map((s) => s.trim())
-                .filter(Boolean);
-            }
-          })
-        ),
-        h(
-          'label',
-          { class: 'mc-field-label' },
-          h('span', { text: 'Mã thẻ đúng cho từng ô {{1}}, {{2}}... (ngăn bằng dấu phẩy, ví dụ: T4, T1, T2)' }),
-          h('input', {
-            type: 'text',
-            class: 'mc-input',
-            value: (activeQ.answer || []).join(', '),
-            oninput: (e) => {
-              activeQ.answer = e.target.value
-                .split(/[,;\s]+/)
-                .map((s) => s.trim().toUpperCase())
-                .filter(Boolean);
-            }
-          })
-        )
-      );
-    }
+    const typeSpecificEditor = createQuestionTypeSpecificEditor(activeQ, renderLivePreview);
 
     renderLivePreview();
+
+    const activeOpenReports = getOpenReportsForQuestion(activeQ, safeIdx);
+    const reportBanner = activeOpenReports.length
+      ? h(
+          'div',
+          { class: 'mc-editor-report-banner', role: 'status' },
+          h(
+            'div',
+            { class: 'mc-editor-report-banner-head' },
+            h(
+              'div',
+              { class: 'mc-editor-report-banner-title' },
+              uiIcon('flag', 15),
+              h('strong', {
+                text: `Câu ${safeIdx + 1} (#${activeQ.questionCode || activeOpenReports[0].question_code}) đang có ${activeOpenReports.length} báo lỗi từ học sinh`
+              })
+            ),
+            h(
+              'button',
+              {
+                type: 'button',
+                class: 'mc-btn mc-btn-primary mc-btn-xs',
+                onclick: async (e) => {
+                  const btn = e.currentTarget;
+                  btn.disabled = true;
+                  btn.textContent = 'Đang xử lý...';
+                  try {
+                    const targetIds = activeOpenReports.map((r) => r.id).filter(Boolean);
+                    await api('/api/admin/practice/reports', {
+                      method: 'POST',
+                      body: {
+                        reportIds: targetIds,
+                        status: 'resolved',
+                        resolutionNote: 'Đã kiểm tra và xử lý trực tiếp trong trình sửa đề.'
+                      }
+                    });
+                    const closedSet = new Set(targetIds);
+                    openReports = openReports.filter((r) => !closedSet.has(r.id));
+                    if (typeof onReportsUpdated === 'function') {
+                      onReportsUpdated(openReports.length);
+                    }
+                    status('Đã đánh dấu xử lý báo lỗi cho câu hỏi này.', false, 'success');
+                    render();
+                  } catch (err) {
+                    status(err?.message || 'Không thể đánh dấu xử lý báo lỗi.', true);
+                    btn.disabled = false;
+                    btn.textContent = '✓ Đánh dấu đã xử lý';
+                  }
+                }
+              },
+              '✓ Đánh dấu đã xử lý'
+            )
+          ),
+          h(
+            'div',
+            { class: 'mc-editor-report-banner-list' },
+            ...activeOpenReports.slice(0, 4).map((rep) =>
+              h(
+                'div',
+                { class: 'mc-editor-report-banner-item' },
+                h('span', {
+                  class: 'mc-report-cat-tag',
+                  text: REPORT_CATEGORY_LABELS[rep.category] || 'Khác'
+                }),
+                h('span', {
+                  class: 'mc-editor-report-who',
+                  text: `${rep.reporterName || 'Học sinh'}${rep.reporterStudentCode ? ` (${rep.reporterStudentCode})` : ''}:`
+                }),
+                h('span', { class: 'mc-editor-report-msg', text: `"${rep.note || ''}"` })
+              )
+            )
+          )
+        )
+      : null;
 
     const rightEditorPane = h(
       'main',
       { class: 'mc-upload-editor-pane' },
+      reportBanner,
       previewBox,
       h(
         'div',
@@ -6201,102 +7803,871 @@ export function openWordExamUploadWorkspace({
         topHeader,
         showMetaBar ? metaBar : null,
         statusStrip,
-        h('div', { class: 'mc-upload-2col-body' }, leftNav, rightEditorPane)
+        h('div', { class: 'mc-upload-2col-body' }, leftSidebar, rightEditorPane)
       ].filter(Boolean)
     );
+
+    if (pendingScrollToSelected) {
+      pendingScrollToSelected = false;
+      requestAnimationFrame(() => {
+        const activeBtn = leftNav.querySelector('.mc-upload-q-item.is-active');
+        if (activeBtn && typeof activeBtn.scrollIntoView === 'function') {
+          activeBtn.scrollIntoView({ block: 'center', inline: 'center' });
+        }
+      });
+    }
   }
 
   render();
 }
 
 // Hộp thoại quản lý Báo lỗi câu hỏi của học sinh (#MC-xxxx)
-function openErrorReportsManagerModal({ api, status, onOpenExamEditor }) {
-  const backdrop = h('div', { class: 'mc-modal-backdrop' });
-  const bodyBox = h('div', { class: 'mc-modal-body', text: 'Đang tải danh sách báo lỗi...' });
+export function openErrorReportsManagerModal({ api, status, onOpenExamEditor, onOpenCountChange = null }) {
+  const existingBackdrop = document.getElementById('mc-report-manager-backdrop');
+  if (existingBackdrop) existingBackdrop.remove();
+
+  const backdrop = h('div', { id: 'mc-report-manager-backdrop', class: 'mc-modal-backdrop mc-report-manager-backdrop' });
+  const bodyBox = h('div', { class: 'mc-report-manager-body' });
+  const footerBox = h('div', { class: 'mc-report-inspect-footer', hidden: true });
+  const headerTitle = h('h3', {
+    id: 'mc-report-manager-title',
+    class: 'mc-report-manager-title',
+    text: 'Quản lý Báo lỗi Câu hỏi'
+  });
+
+  let inspectSaving = false;
+  const closeModal = () => {
+    document.removeEventListener('keydown', onKeyDown);
+    backdrop.remove();
+  };
+  const onKeyDown = (e) => {
+    if (e.key === 'Escape' && !inspectSaving) closeModal();
+  };
+
+  backdrop.addEventListener('click', (e) => {
+    if (e.target === backdrop && !inspectSaving) closeModal();
+  });
+  document.addEventListener('keydown', onKeyDown);
 
   const card = h(
     'div',
-    { class: 'mc-modal-card mc-modal-lg' },
+    {
+      class: 'mc-report-manager-modal',
+      role: 'dialog',
+      'aria-modal': 'true',
+      'aria-labelledby': 'mc-report-manager-title'
+    },
     h(
       'div',
-      { class: 'mc-modal-header' },
-      h('h3', { text: 'Quản lý Báo lỗi Câu hỏi từ Học sinh (#MC-xxxx)' }),
-      h('button', { type: 'button', class: 'mc-modal-close', 'aria-label': 'Đóng hộp thoại', onclick: () => backdrop.remove(), text: '×' })
+      { class: 'mc-report-manager-header' },
+      headerTitle,
+      h('button', { type: 'button', class: 'mc-modal-close', 'aria-label': 'Đóng hộp thoại', onclick: closeModal, text: '×' })
     ),
-    bodyBox
+    bodyBox,
+    footerBox
   );
   backdrop.append(card);
   document.body.append(backdrop);
 
-  (async () => {
-    try {
-      const res = await api('/api/admin/practice/reports');
-      const items = res.items || [];
-      bodyBox.replaceChildren();
-      if (!items.length) {
-        bodyBox.append(h('p', { class: 'meta', text: 'Hiện chưa có báo lỗi câu hỏi nào từ học sinh.' }));
-        return;
+  let allItems = [];
+  let listLoading = true;
+  let listError = '';
+  let statusFilter = 'open'; // 'open' | 'resolved' | 'dismissed' | 'all'
+  let examTypeFilter = 'all'; // 'all' | 'thptqg' | 'hsa' | 'tsa'
+  let searchQuery = '';
+  let activeInspectKey = null;
+  let inspectLoading = false;
+  let inspectError = '';
+  let inspectPayload = null;
+  let inspectEditableQ = null;
+  let regradeChecked = true;
+  let resolutionNoteText = '';
+
+  const buildGroups = () => {
+    const groupMap = new Map();
+    for (const item of allItems) {
+      const key = `${item.exam_id || 'none'}::${item.question_code || item.id}`;
+      let g = groupMap.get(key);
+      if (!g) {
+        g = {
+          key,
+          examId: item.exam_id || null,
+          examTitle: item.examTitle || (item.exam_id ? `Đề ${item.exam_id}` : 'Không rõ đề'),
+          examCode: item.examCode || '',
+          examType: String(item.examType || 'thptqg').toLowerCase(),
+          questionId: item.questionId || null,
+          questionIndex: item.questionIndex ?? null,
+          questionNumber: item.questionNumber || item.question_order || null,
+          section: item.section || null,
+          subject: item.subject || '',
+          questionCode: item.question_code || '',
+          questionVersion: Number(item.question_version) || 1,
+          reports: [],
+          openReports: [],
+          latestAt: 0,
+          groupStatus: 'resolved'
+        };
+        groupMap.set(key, g);
       }
-      const list = h('div', { class: 'mc-reports-list' });
-      for (const rep of items) {
-        const isResolved = rep.status === 'resolved';
-        list.append(
-          h(
+      g.reports.push(item);
+      if (item.status === 'open') g.openReports.push(item);
+      const t = Number(item.created_at) || 0;
+      if (t > g.latestAt) g.latestAt = t;
+      if (!g.questionNumber && item.question_order) g.questionNumber = item.question_order;
+      if (!g.questionId && item.questionId) g.questionId = item.questionId;
+    }
+    for (const g of groupMap.values()) {
+      if (g.openReports.length > 0) g.groupStatus = 'open';
+      else if (g.reports.some((r) => r.status === 'resolved')) g.groupStatus = 'resolved';
+      else g.groupStatus = 'dismissed';
+    }
+    return [...groupMap.values()].sort((a, b) => b.latestAt - a.latestAt);
+  };
+
+  const getStatusCounts = () => {
+    let open = 0;
+    let resolved = 0;
+    let dismissed = 0;
+    for (const item of allItems) {
+      if (item.status === 'resolved') resolved++;
+      else if (item.status === 'dismissed') dismissed++;
+      else open++;
+    }
+    return { open, resolved, dismissed, total: allItems.length };
+  };
+
+  const notifyOpenCount = () => {
+    if (typeof onOpenCountChange === 'function') {
+      onOpenCountChange(getStatusCounts().open);
+    }
+  };
+
+  const filterGroups = (groups) => {
+    const q = searchQuery.trim().toLowerCase();
+    return groups.filter((g) => {
+      if (statusFilter !== 'all' && g.groupStatus !== statusFilter) return false;
+      if (examTypeFilter !== 'all' && g.examType !== examTypeFilter) return false;
+      if (q) {
+        const hay = [
+          g.examTitle,
+          g.examCode,
+          g.questionCode,
+          g.questionNumber ? `câu ${g.questionNumber}` : '',
+          ...g.reports.map((r) => `${r.note || ''} ${r.reporterName || ''} ${r.reporterStudentCode || ''}`)
+        ]
+          .join(' ')
+          .toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  };
+
+  const applyLocalStatusChange = (reportIds, nextStatus, resolutionNote = '') => {
+    const targetSet = new Set(reportIds);
+    const ts = Date.now();
+    allItems = allItems.map((item) =>
+      targetSet.has(item.id)
+        ? { ...item, status: nextStatus, resolution_note: resolutionNote || item.resolution_note, resolved_at: ts }
+        : item
+    );
+    notifyOpenCount();
+  };
+
+  const openGroupInspector = async (group) => {
+    if (!group?.examId) {
+      status('Báo lỗi này chưa liên kết tới một đề thi hợp lệ.', true);
+      return;
+    }
+    activeInspectKey = group.key;
+    inspectLoading = true;
+    inspectError = '';
+    inspectPayload = null;
+    inspectEditableQ = null;
+    regradeChecked = true;
+    resolutionNoteText = '';
+    render();
+
+    try {
+      const sp = new URLSearchParams({
+        detail: '1',
+        examId: group.examId,
+        questionCode: group.questionCode || ''
+      });
+      if (group.questionId) sp.set('questionId', group.questionId);
+      if (group.questionNumber) sp.set('questionOrder', String(group.questionNumber));
+      const attemptIds = [...new Set(group.reports.map((r) => r.attempt_id).filter(Boolean))];
+      if (attemptIds.length) sp.set('attemptIds', attemptIds.join(','));
+      const detail = await api(`/api/admin/practice/reports?${sp.toString()}`);
+      if (activeInspectKey !== group.key) return;
+      inspectPayload = detail;
+      inspectEditableQ = sanitizeQuestionMathFields(JSON.parse(JSON.stringify(detail.question)));
+      inspectLoading = false;
+      render();
+    } catch (err) {
+      if (activeInspectKey !== group.key) return;
+      inspectLoading = false;
+      inspectError = err?.message || 'Không tải được dữ liệu câu hỏi.';
+      render();
+    }
+  };
+
+  const updateReportsStatus = async (reportIds, nextStatus, resolutionNote = '') => {
+    const cleanIds = [...new Set((reportIds || []).filter(Boolean))];
+    if (!cleanIds.length) return;
+    await api('/api/admin/practice/reports', {
+      method: 'POST',
+      body: {
+        reportIds: cleanIds,
+        status: nextStatus,
+        resolutionNote: resolutionNote || (nextStatus === 'dismissed' ? 'Đã kiểm tra, câu hỏi không có lỗi.' : 'Đã kiểm tra và xử lý.')
+      }
+    });
+    applyLocalStatusChange(cleanIds, nextStatus, resolutionNote);
+    status(nextStatus === 'dismissed' ? 'Đã bỏ qua nhóm báo lỗi.' : 'Đã đánh dấu xử lý xong.', false, 'success');
+    render();
+  };
+
+  const renderInspectView = (allGroups, filteredGroups) => {
+    const currentGroup = allGroups.find((g) => g.key === activeInspectKey);
+    if (!currentGroup) {
+      activeInspectKey = null;
+      render();
+      return;
+    }
+    const navPool = filteredGroups.some((g) => g.key === currentGroup.key) ? filteredGroups : allGroups;
+    const navIdx = navPool.findIndex((g) => g.key === currentGroup.key);
+    const prevGroup = navIdx > 0 ? navPool[navIdx - 1] : null;
+    const nextGroup = navIdx >= 0 && navIdx < navPool.length - 1 ? navPool[navIdx + 1] : null;
+
+    const qNumLabel = inspectPayload?.questionNumber || currentGroup.questionNumber || '?';
+    const totalLabel = inspectPayload?.exam?.totalQuestions ? `/${inspectPayload.exam.totalQuestions}` : '';
+    headerTitle.textContent = `Sửa nhanh Câu ${qNumLabel}${totalLabel} · #${currentGroup.questionCode}`;
+
+    footerBox.hidden = true;
+    footerBox.replaceChildren();
+    bodyBox.replaceChildren();
+
+    const navBar = h(
+      'div',
+      { class: 'mc-report-inspect-nav' },
+      h(
+        'button',
+        {
+          type: 'button',
+          class: 'mc-btn mc-btn-outline mc-btn-sm',
+          onclick: () => {
+            activeInspectKey = null;
+            inspectPayload = null;
+            inspectEditableQ = null;
+            render();
+          }
+        },
+        uiIcon('arrowLeft', 14),
+        h('span', { text: 'Danh sách báo lỗi' })
+      ),
+      h(
+        'div',
+        { class: 'mc-report-inspect-crumb' },
+        h('span', {
+          class: `mc-report-type-pill is-${currentGroup.examType}`,
+          text: currentGroup.examType.toUpperCase()
+        }),
+        h('strong', { text: formatExamTitleDisplay(currentGroup.examTitle) })
+      ),
+      h(
+        'div',
+        { class: 'mc-report-inspect-pager' },
+        h(
+          'button',
+          {
+            type: 'button',
+            class: 'mc-btn mc-btn-outline mc-btn-xs',
+            disabled: !prevGroup || inspectSaving,
+            onclick: () => prevGroup && openGroupInspector(prevGroup)
+          },
+          uiIcon('chevronLeft', 14),
+          h('span', { text: 'Trước' })
+        ),
+        h(
+          'button',
+          {
+            type: 'button',
+            class: 'mc-btn mc-btn-outline mc-btn-xs',
+            disabled: !nextGroup || inspectSaving,
+            onclick: () => nextGroup && openGroupInspector(nextGroup)
+          },
+          h('span', { text: 'Tiếp' }),
+          uiIcon('chevronRight', 14)
+        )
+      )
+    );
+    bodyBox.append(navBar);
+
+    if (inspectLoading) {
+      bodyBox.append(
+        h(
+          'div',
+          { class: 'mc-report-inspect-loading' },
+          h('span', { class: 'toast-spinner' }),
+          h('p', { class: 'meta', text: 'Đang tải nội dung câu hỏi & bài làm liên quan...' })
+        )
+      );
+      return;
+    }
+
+    if (inspectError || !inspectEditableQ) {
+      bodyBox.append(
+        h('p', { class: 'form-error', text: inspectError || 'Không tải được nội dung câu hỏi.' }),
+        currentGroup.examId
+          ? h(
+              'button',
+              {
+                type: 'button',
+                class: 'mc-btn mc-btn-outline mc-btn-sm',
+                onclick: () => {
+                  closeModal();
+                  onOpenExamEditor(currentGroup.examId, {
+                    focusQuestionId: currentGroup.questionId,
+                    focusQuestionCode: currentGroup.questionCode,
+                    focusQuestionOrder: currentGroup.questionNumber
+                  });
+                }
+              },
+              'Mở trong toàn bộ đề ↗'
+            )
+          : null
+      );
+      return;
+    }
+
+    const attemptResponses = inspectPayload?.attemptResponses || {};
+    const feedbackCard = h(
+      'div',
+      { class: 'mc-report-inspect-feedback' },
+      h(
+        'div',
+        { class: 'mc-report-inspect-feedback-head' },
+        h('strong', { text: `Phản ánh từ học sinh (${currentGroup.reports.length})` }),
+        h('span', {
+          class: `badge ${
+            currentGroup.groupStatus === 'open'
+              ? 'badge-warning'
+              : currentGroup.groupStatus === 'resolved'
+                ? 'badge-success'
+                : 'badge-muted'
+          }`,
+          text:
+            currentGroup.groupStatus === 'open'
+              ? `${currentGroup.openReports.length} chờ xử lý`
+              : currentGroup.groupStatus === 'resolved'
+                ? 'Đã sửa'
+                : 'Đã bỏ qua'
+        })
+      ),
+      h(
+        'div',
+        { class: 'mc-report-feedback-items' },
+        ...currentGroup.reports.map((rep) => {
+          const resp = attemptResponses[rep.attempt_id];
+          const respText = resp !== undefined ? formatStudentResponseSummary(inspectPayload.question, resp) : '';
+          return h(
             'div',
-            { class: `mc-report-row-card${isResolved ? ' is-resolved' : ''}` },
+            { class: `mc-report-feedback-row${rep.status !== 'open' ? ' is-done' : ''}` },
             h(
               'div',
-              { class: 'mc-report-row-top' },
-              h('strong', { text: `Mã câu: #${rep.question_code} (v${rep.question_version || 1})` }),
+              { class: 'mc-report-feedback-meta' },
               h('span', {
-                class: `badge ${isResolved ? 'badge-success' : 'badge-warning'}`,
-                text: isResolved ? 'Đã xử lý' : 'Đang mở'
+                class: 'mc-report-cat-tag',
+                text: REPORT_CATEGORY_LABELS[rep.category] || 'Khác'
               }),
+              h('strong', {
+                text: `${rep.reporterName || 'Học sinh'}${rep.reporterStudentCode ? ` (${rep.reporterStudentCode})` : ''}`
+              }),
+              respText ? h('span', { class: 'mc-report-student-choice', text: respText }) : null,
               h('span', { class: 'meta', text: formatDateTimeVi(rep.created_at) })
             ),
-            h('p', { class: 'mc-report-note', text: `Nội dung học sinh báo: "${rep.note}"` }),
+            h('p', { class: 'mc-report-note', text: rep.note || '' })
+          );
+        })
+      )
+    );
+
+    const previewBox = h('div', { class: 'mc-upload-live-preview mc-report-inspect-preview' });
+    const renderLive = () => renderSingleQuestionPreview(previewBox, inspectEditableQ, qNumLabel);
+
+    const promptTextarea = h('textarea', {
+      class: 'mc-input mc-textarea',
+      rows: 3,
+      value: inspectEditableQ.prompt || '',
+      oninput: (e) => {
+        inspectEditableQ.prompt = e.target.value;
+        renderLive();
+      }
+    });
+    const mathBar = createQuestionMathEditor(promptTextarea, {
+      variant: 'question',
+      label: 'Nội dung câu hỏi'
+    });
+    const typeEditor = createQuestionTypeSpecificEditor(inspectEditableQ, renderLive);
+    const solutionTextarea = h('textarea', {
+      class: 'mc-input mc-textarea',
+      rows: 3,
+      value: inspectEditableQ.solution || '',
+      oninput: (e) => {
+        inspectEditableQ.solution = e.target.value;
+        renderLive();
+      }
+    });
+
+    renderLive();
+
+    const editFormBox = h(
+      'div',
+      { class: 'mc-upload-edit-form mc-report-inspect-form' },
+      inspectEditableQ.passageContent !== undefined && (currentGroup.examType === 'hsa' || currentGroup.examType === 'tsa')
+        ? h(
+            'label',
+            { class: 'mc-field-label' },
+            h('span', { text: 'Ngữ liệu dùng chung [NGỮ LIỆU]' }),
+            h('textarea', {
+              class: 'mc-input mc-textarea',
+              rows: 3,
+              value: inspectEditableQ.passageContent || '',
+              oninput: (e) => {
+                inspectEditableQ.passageContent = e.target.value;
+                renderLive();
+              }
+            })
+          )
+        : null,
+      h('label', { class: 'mc-field-label' }, h('span', { text: 'Lời dẫn câu hỏi [CÂU]' }), promptTextarea),
+      mathBar,
+      typeEditor,
+      h('label', { class: 'mc-field-label' }, h('span', { text: 'Lời giải chi tiết [LỜI GIẢI]' }), solutionTextarea)
+    );
+
+    bodyBox.append(feedbackCard, previewBox, editFormBox);
+
+    const openIds = currentGroup.openReports.map((r) => r.id).filter(Boolean);
+    const allGroupIds = currentGroup.reports.map((r) => r.id).filter(Boolean);
+    const saveResolveBtn = h('button', {
+      type: 'button',
+      class: 'mc-btn mc-btn-primary',
+      disabled: inspectSaving,
+      text: inspectSaving
+        ? 'Đang lưu & chấm lại...'
+        : openIds.length
+          ? 'Lưu câu hỏi & Đánh dấu đã sửa'
+          : 'Lưu cập nhật câu hỏi',
+      onclick: async () => {
+        if (inspectSaving) return;
+        inspectSaving = true;
+        renderInspectView(allGroups, filteredGroups);
+        try {
+          const targetResolveIds = openIds.length ? openIds : [];
+          const res = await api('/api/admin/practice/questions', {
+            method: 'POST',
+            body: {
+              examId: currentGroup.examId,
+              questionId: inspectEditableQ.id || currentGroup.questionId || '',
+              questionCode: inspectEditableQ.questionCode || currentGroup.questionCode || '',
+              questionOrder: Number(qNumLabel) || 0,
+              question: inspectEditableQ,
+              changeNote: resolutionNoteText.trim() || `Sửa câu ${qNumLabel} từ báo lỗi học sinh`,
+              regradeAffectedAttempts: regradeChecked,
+              resolveReportIds: targetResolveIds,
+              resolutionNote: resolutionNoteText.trim()
+            }
+          });
+          if (res?.question) {
+            inspectPayload.question = res.question;
+            inspectEditableQ = sanitizeQuestionMathFields(JSON.parse(JSON.stringify(res.question)));
+          }
+          if (targetResolveIds.length) {
+            applyLocalStatusChange(targetResolveIds, 'resolved', resolutionNoteText.trim());
+          }
+          const regradeMsg = res?.regradedCount > 0 ? ` · Đã chấm lại ${res.regradedCount} bài đã nộp` : '';
+          status(`Đã lưu câu ${qNumLabel} (v${res?.version || currentGroup.questionVersion + 1})${regradeMsg}.`, false, 'success');
+        } catch (err) {
+          status(err?.message || 'Không thể lưu thay đổi câu hỏi.', true);
+        } finally {
+          inspectSaving = false;
+          render();
+        }
+      }
+    });
+
+    footerBox.hidden = false;
+    footerBox.append(
+      h(
+        'div',
+        { class: 'mc-report-inspect-options' },
+        h(
+          'label',
+          { class: 'mc-check-inline' },
+          h('input', {
+            type: 'checkbox',
+            checked: regradeChecked,
+            disabled: inspectSaving,
+            onchange: (e) => {
+              regradeChecked = e.target.checked;
+            }
+          }),
+          h('span', { text: 'Chấm lại điểm các bài đã nộp có câu này' })
+        ),
+        h('input', {
+          type: 'text',
+          class: 'mc-input mc-report-note-input',
+          value: resolutionNoteText,
+          maxLength: 300,
+          disabled: inspectSaving,
+          placeholder: 'Ghi chú xử lý (tùy chọn)...',
+          oninput: (e) => {
+            resolutionNoteText = e.target.value;
+          }
+        })
+      ),
+      h(
+        'div',
+        { class: 'mc-report-inspect-actions' },
+        h(
+          'button',
+          {
+            type: 'button',
+            class: 'mc-btn mc-btn-outline',
+            disabled: inspectSaving,
+            onclick: () => {
+              closeModal();
+              onOpenExamEditor(currentGroup.examId, {
+                focusQuestionId: inspectEditableQ.id || currentGroup.questionId,
+                focusQuestionCode: inspectEditableQ.questionCode || currentGroup.questionCode,
+                focusQuestionOrder: Number(qNumLabel) || currentGroup.questionNumber
+              });
+            }
+          },
+          'Mở trong toàn bộ đề ↗'
+        ),
+        openIds.length
+          ? h(
+              'button',
+              {
+                type: 'button',
+                class: 'mc-btn mc-btn-outline',
+                disabled: inspectSaving,
+                onclick: async () => {
+                  try {
+                    await updateReportsStatus(allGroupIds, 'dismissed', resolutionNoteText.trim());
+                  } catch (err) {
+                    status(err?.message || 'Không thể cập nhật báo lỗi.', true);
+                  }
+                }
+              },
+              'Bỏ qua (Không lỗi)'
+            )
+          : null,
+        saveResolveBtn
+      )
+    );
+  };
+
+  const render = () => {
+    const allGroups = buildGroups();
+    const filteredGroups = filterGroups(allGroups);
+
+    if (activeInspectKey) {
+      renderInspectView(allGroups, filteredGroups);
+      return;
+    }
+
+    const counts = getStatusCounts();
+    headerTitle.textContent = listLoading
+      ? 'Quản lý Báo lỗi Câu hỏi'
+      : `Quản lý Báo lỗi Câu hỏi (${counts.open} chờ xử lý)`;
+    footerBox.hidden = true;
+    footerBox.replaceChildren();
+    bodyBox.replaceChildren();
+
+    const statusTabs = h(
+      'div',
+      { class: 'mc-report-status-tabs', role: 'tablist', 'aria-label': 'Lọc trạng thái báo lỗi' },
+      ...[
+        ['open', listLoading ? 'Chờ xử lý' : `Chờ xử lý (${counts.open})`],
+        ['resolved', listLoading ? 'Đã sửa' : `Đã sửa (${counts.resolved})`],
+        ['dismissed', listLoading ? 'Đã bỏ qua' : `Đã bỏ qua (${counts.dismissed})`],
+        ['all', listLoading ? 'Tất cả' : `Tất cả (${counts.total})`]
+      ].map(([sKey, sLabel]) =>
+        h('button', {
+          type: 'button',
+          role: 'tab',
+          disabled: listLoading,
+          'aria-selected': statusFilter === sKey ? 'true' : 'false',
+          class: `mc-report-status-tab${statusFilter === sKey ? ' is-active' : ''}`,
+          text: sLabel,
+          onclick: () => {
+            if (listLoading) return;
+            statusFilter = sKey;
+            render();
+          }
+        })
+      )
+    );
+
+    const searchInput = h('input', {
+      type: 'search',
+      class: 'mc-input mc-report-search-input',
+      value: searchQuery,
+      disabled: listLoading,
+      placeholder: 'Tìm đề thi, câu số, #MC, học sinh...',
+      'aria-label': 'Tìm báo lỗi câu hỏi',
+      oninput: (e) => {
+        searchQuery = e.target.value;
+        renderGroupListOnly();
+      }
+    });
+
+    const examTypeSelect = h(
+      'select',
+      {
+        class: 'mc-select mc-report-type-select',
+        disabled: listLoading,
+        'aria-label': 'Lọc theo kỳ thi',
+        onchange: (e) => {
+          examTypeFilter = e.target.value;
+          render();
+        }
+      },
+      h('option', { value: 'all', selected: examTypeFilter === 'all', text: 'Tất cả kỳ thi' }),
+      h('option', { value: 'thptqg', selected: examTypeFilter === 'thptqg', text: 'THPTQG' }),
+      h('option', { value: 'hsa', selected: examTypeFilter === 'hsa', text: 'HSA' }),
+      h('option', { value: 'tsa', selected: examTypeFilter === 'tsa', text: 'TSA' })
+    );
+
+    const toolbar = h(
+      'div',
+      { class: 'mc-report-toolbar' },
+      statusTabs,
+      h(
+        'div',
+        { class: 'mc-report-filter-bar' },
+        h('div', { class: 'mc-report-search-box' }, uiIcon('search', 15), searchInput),
+        examTypeSelect
+      )
+    );
+
+    const listHost = h('div', { class: 'mc-report-groups-list' });
+    const renderGroupListOnly = () => {
+      listHost.replaceChildren();
+      if (listLoading) {
+        listHost.append(
+          h(
+            'div',
+            { class: 'mc-report-inspect-loading' },
+            h('span', { class: 'toast-spinner' }),
+            h('p', { class: 'meta', text: 'Đang tải danh sách báo lỗi...' })
+          )
+        );
+        return;
+      }
+      if (listError) {
+        listHost.append(h('p', { class: 'form-error', text: listError }));
+        return;
+      }
+      const currentFiltered = filterGroups(allGroups);
+      if (!allGroups.length) {
+        listHost.append(h('p', { class: 'meta', text: 'Hiện chưa có báo lỗi câu hỏi nào từ học sinh.' }));
+        return;
+      }
+      if (!currentFiltered.length) {
+        listHost.append(
+          h(
+            'div',
+            { class: 'mc-report-empty-state' },
+            h('p', { class: 'meta', text: 'Không có báo lỗi nào khớp bộ lọc đang chọn.' }),
+            statusFilter !== 'all'
+              ? h('button', {
+                  type: 'button',
+                  class: 'mc-btn mc-btn-outline mc-btn-sm',
+                  text: 'Xem tất cả báo lỗi',
+                  onclick: () => {
+                    statusFilter = 'all';
+                    examTypeFilter = 'all';
+                    searchQuery = '';
+                    render();
+                  }
+                })
+              : null
+          )
+        );
+        return;
+      }
+
+      for (const group of currentFiltered) {
+        const isOpen = group.groupStatus === 'open';
+        const secText = group.section ? ` · ${group.section.replace('part_', 'Phần ')}` : '';
+        const subjText = group.subject && SUBJECT_LABELS[group.subject] ? ` (${SUBJECT_LABELS[group.subject]})` : '';
+        const qLocText = group.questionNumber
+          ? `Câu ${group.questionNumber}${secText}${subjText}`
+          : `Mã #${group.questionCode}`;
+        const openIds = group.openReports.map((r) => r.id).filter(Boolean);
+
+        listHost.append(
+          h(
+            'div',
+            { class: `mc-report-group-card${!isOpen ? ' is-resolved' : ''}` },
+            h(
+              'div',
+              { class: 'mc-report-group-top' },
+              h(
+                'div',
+                { class: 'mc-report-group-title-row' },
+                h('span', {
+                  class: `mc-report-type-pill is-${group.examType}`,
+                  text: group.examType.toUpperCase()
+                }),
+                h('strong', { class: 'mc-report-exam-title', text: formatExamTitleDisplay(group.examTitle) })
+              ),
+              h(
+                'div',
+                { class: 'mc-report-group-badges' },
+                h('span', {
+                  class: `badge ${isOpen ? 'badge-warning' : group.groupStatus === 'resolved' ? 'badge-success' : 'badge-muted'}`,
+                  text: isOpen ? `${group.openReports.length} chờ xử lý` : group.groupStatus === 'resolved' ? 'Đã sửa' : 'Đã bỏ qua'
+                }),
+                group.reports.length >= 2
+                  ? h('span', {
+                      class: 'mc-report-multi-badge',
+                      text: `${group.reports.length} học sinh báo`
+                    })
+                  : null
+              )
+            ),
+            h(
+              'div',
+              { class: 'mc-report-group-sub' },
+              h('span', { class: 'mc-report-q-loc-pill', text: qLocText }),
+              h('span', { class: 'mc-q-code-badge', text: `#${group.questionCode} (v${group.questionVersion})` }),
+              h('span', { class: 'meta', text: formatDateTimeVi(group.latestAt) })
+            ),
+            h(
+              'div',
+              { class: 'mc-report-feedback-items' },
+              ...group.reports.slice(0, 3).map((rep) =>
+                h(
+                  'div',
+                  { class: 'mc-report-feedback-row' },
+                  h(
+                    'div',
+                    { class: 'mc-report-feedback-meta' },
+                    h('span', {
+                      class: 'mc-report-cat-tag',
+                      text: REPORT_CATEGORY_LABELS[rep.category] || 'Khác'
+                    }),
+                    h('strong', {
+                      text: `${rep.reporterName || 'Học sinh'}${rep.reporterStudentCode ? ` (${rep.reporterStudentCode})` : ''}`
+                    })
+                  ),
+                  h('p', { class: 'mc-report-note', text: rep.note || '' })
+                )
+              ),
+              group.reports.length > 3
+                ? h('p', { class: 'meta', text: `+ ${group.reports.length - 3} phản ánh khác (bấm Xem & Sửa để xem hết)` })
+                : null
+            ),
             h(
               'div',
               { class: 'mc-report-actions' },
-              rep.exam_id
+              group.examId
+                ? h(
+                    'button',
+                    {
+                      type: 'button',
+                      class: 'mc-btn mc-btn-primary mc-btn-sm',
+                      onclick: () => openGroupInspector(group)
+                    },
+                    'Xem & Sửa câu này'
+                  )
+                : null,
+              group.examId
                 ? h(
                     'button',
                     {
                       type: 'button',
                       class: 'mc-btn mc-btn-outline mc-btn-sm',
                       onclick: () => {
-                        backdrop.remove();
-                        onOpenExamEditor(rep.exam_id);
+                        closeModal();
+                        onOpenExamEditor(group.examId, {
+                          focusQuestionId: group.questionId,
+                          focusQuestionCode: group.questionCode,
+                          focusQuestionOrder: group.questionNumber
+                        });
                       }
                     },
-                    'Mở đề để sửa câu hỏi'
+                    'Mở trong toàn bộ đề ↗'
                   )
                 : null,
-              !isResolved
+              isOpen && openIds.length
                 ? h(
                     'button',
                     {
                       type: 'button',
-                      class: 'mc-btn mc-btn-primary mc-btn-sm',
+                      class: 'mc-btn mc-btn-outline mc-btn-sm',
                       onclick: async () => {
-                        await api('/api/admin/practice/reports', {
-                          method: 'POST',
-                          body: { reportId: rep.id, status: 'resolved', resolutionNote: 'Đã kiểm tra và cập nhật.' }
-                        });
-                        status('Đã đánh dấu xử lý báo lỗi.', false, 'success');
-                        backdrop.remove();
+                        try {
+                          await updateReportsStatus(openIds, 'resolved');
+                        } catch (err) {
+                          status(err?.message || 'Không thể cập nhật báo lỗi.', true);
+                        }
                       }
                     },
-                    '✓ Đánh dấu đã xử lý'
+                    '✓ Đã xử lý'
+                  )
+                : null,
+              isOpen && openIds.length
+                ? h(
+                    'button',
+                    {
+                      type: 'button',
+                      class: 'mc-btn mc-btn-outline mc-btn-sm',
+                      onclick: async () => {
+                        try {
+                          await updateReportsStatus(openIds, 'dismissed');
+                        } catch (err) {
+                          status(err?.message || 'Không thể bỏ qua báo lỗi.', true);
+                        }
+                      }
+                    },
+                    'Bỏ qua'
                   )
                 : null
             )
           )
         );
       }
-      bodyBox.append(list);
+    };
+
+    renderGroupListOnly();
+    bodyBox.append(toolbar, listHost);
+  };
+
+  render();
+
+  (async () => {
+    try {
+      const res = await api('/api/admin/practice/reports');
+      if (!backdrop.isConnected) return;
+      allItems = Array.isArray(res.items) ? res.items : [];
+      listLoading = false;
+      listError = '';
+      const openCount = allItems.filter((r) => r.status === 'open').length;
+      if (openCount === 0 && allItems.length > 0) statusFilter = 'all';
+      notifyOpenCount();
+      render();
     } catch (err) {
-      bodyBox.replaceChildren(h('p', { class: 'form-error', text: err?.message || 'Không tải được báo lỗi.' }));
+      if (!backdrop.isConnected) return;
+      listLoading = false;
+      listError = err?.message || 'Không tải được báo lỗi.';
+      render();
     }
   })();
 }
@@ -6372,6 +8743,8 @@ export async function renderPracticeRoomsPortal({
   }
 
   const access = lobbyState.access || {};
+  const serverNowOffset = Number.isFinite(Number(lobbyState.serverNow)) ? Number(lobbyState.serverNow) - Date.now() : 0;
+  const getServerNow = () => Date.now() + serverNowOffset;
   const allExams = Array.isArray(lobbyState.exams) ? lobbyState.exams : [];
   const attemptsByExam = lobbyState.attemptsByExam || {};
   const effectiveIsStaff = Boolean(access.isStaff && viewerRole !== 'student' && viewerRole !== 'parent');
@@ -6464,6 +8837,12 @@ export async function renderPracticeRoomsPortal({
 
   let searchQuery = '';
   let sortMode = 'priority'; // 'priority' | 'newest' | 'popular'
+  let bulkSelectMode = false;
+  const selectedExamIds = new Set();
+  const clearBulkSelection = ({ exitMode = false } = {}) => {
+    selectedExamIds.clear();
+    if (exitMode) bulkSelectMode = false;
+  };
   let statusFilter = 'all'; // 'all' | 'unattempted' | 'attempted'
   let modeFilter = 'all'; // 'all' | 'full' | 'section'
   let sectionFilter = 'all'; // 'all' | 'part_1' | 'part_2' | 'part_3'
@@ -6601,21 +8980,20 @@ export async function renderPracticeRoomsPortal({
     }
   }
 
-  // Mở kết quả một lần làm bài trong lịch sử
-  async function openAttemptResultById(exam, attemptId, { returnToClassResults = false } = {}) {
+  // Mở kết quả một lần làm bài (hoặc làm thử) trong lịch sử
+  async function openAttemptResultById(exam, attemptId, { returnToClassResults = false, isPreview = false } = {}) {
     try {
       status('Đang tải kết quả & lời giải chi tiết...', false, 'loading');
       const resultData = await api(`/api/practice/exams/${exam.id}/attempts/${attemptId}`);
       status('');
+      const retakePreview = Boolean(returnToClassResults || isPreview || resultData?.isPreview);
       mountResultReviewOverlay({
         resultData,
         access,
         api,
         status,
         showHsaSummaryFirst: false,
-        onRetakeExam: returnToClassResults
-          ? () => openExamEntryFlow(exam, { isPreview: true })
-          : () => openExamEntryFlow(exam),
+        onRetakeExam: () => openExamEntryFlow(exam, { isPreview: retakePreview }),
         onCloseToLobby: returnToClassResults ? () => renderLobby() : reloadPortal
       });
     } catch (err) {
@@ -6623,15 +9001,17 @@ export async function renderPracticeRoomsPortal({
     }
   }
 
-  function openExamClassResults(ex) {
+  function openExamClassResults(ex, { initialTab = 'submitted' } = {}) {
     if (!ex || !effectiveCanViewClassResults) return;
+    clearBulkSelection({ exitMode: true });
     viewingProctorLogs = false;
     selectedResultsExam = ex;
-    resultsTab = 'submitted';
+    resultsTab = ['submitted', 'missing', 'staff_preview'].includes(initialTab) ? initialTab : 'submitted';
     resultsSearch = '';
     resultsProctorFilter = 'all';
     resultsClassFilter = scopedClassId || '';
     resultsFiltersOpen = false;
+    resultsCacheByKey.clear();
     renderLobby();
     window.scrollTo?.({ top: 0, behavior: 'smooth' });
   }
@@ -6809,7 +9189,7 @@ export async function renderPracticeRoomsPortal({
     })();
   }
 
-  function openExamHistoryModal(ex, historyList) {
+  function openExamHistoryModal(ex, historyList, { isPreview = false } = {}) {
     const list = [...(Array.isArray(historyList) ? historyList : [])].reverse();
     const eType = String(ex?.examType || 'thptqg').toLowerCase();
     const titleId = `mc-exam-history-title-${Date.now()}`;
@@ -6846,6 +9226,10 @@ export async function renderPracticeRoomsPortal({
               const rawWhen = hItem?.submittedAt || hItem?.completedAt || hItem?.createdAt || '';
               const formattedWhen = rawWhen && typeof formatDateTimeVi === 'function' ? formatDateTimeVi(rawWhen) : '';
               const metaParts = [`Thời gian: ${formatTimeSpentVi(hItem?.timeSpentSeconds || 0)}`];
+              if (hItem?.practiceMode === 'section' && hItem?.sectionKey && hItem.sectionKey !== 'all') {
+                const secLabel = hItem.sectionKey === 'part_1' ? 'Phần 1' : hItem.sectionKey === 'part_2' ? 'Phần 2' : 'Phần 3';
+                metaParts.unshift(secLabel);
+              }
               if (formattedWhen && formattedWhen !== '—' && formattedWhen !== '-') {
                 metaParts.push(formattedWhen);
               }
@@ -6858,7 +9242,7 @@ export async function renderPracticeRoomsPortal({
                   h(
                     'div',
                     { class: 'mc-history-main' },
-                    h('span', { class: 'mc-history-badge', text: `Lần ${attemptNo}` }),
+                    h('span', { class: 'mc-history-badge', text: isPreview ? `Làm thử lần ${attemptNo}` : `Lần ${attemptNo}` }),
                     h('strong', { class: 'mc-history-score', text: `${hItem?.score ?? 0}/${hItem?.max ?? 0} điểm` })
                   ),
                   h('span', {
@@ -6873,7 +9257,7 @@ export async function renderPracticeRoomsPortal({
                     class: `mc-history-view-btn is-${eType}`,
                     onclick: () => {
                       cleanupAndClose();
-                      openAttemptResultById(ex, hItem.attemptId);
+                      openAttemptResultById(ex, hItem.attemptId, { isPreview });
                     }
                   },
                   'Xem lời giải'
@@ -6881,7 +9265,10 @@ export async function renderPracticeRoomsPortal({
               );
             })
           )
-        : h('p', { class: 'mc-modal-sub', text: 'Chưa có lượt làm bài nào được lưu cho đề này.' });
+        : h('p', {
+            class: 'mc-modal-sub',
+            text: isPreview ? 'Chưa có lượt làm thử nào được lưu cho đề này.' : 'Chưa có lượt làm bài nào được lưu cho đề này.'
+          });
 
     const card = h(
       'div',
@@ -6898,13 +9285,18 @@ export async function renderPracticeRoomsPortal({
         h(
           'div',
           { class: 'mc-exam-choice-heading' },
-          h('h3', { id: titleId, text: formatExamTitleDisplay(ex?.title) || 'Lịch sử làm bài' })
+          h('h3', {
+            id: titleId,
+            text: formatExamTitleDisplay(ex?.title) || (isPreview ? 'Lịch sử làm thử' : 'Lịch sử làm bài')
+          })
         ),
         closeBtn
       ),
       h('p', {
         class: 'mc-modal-sub',
-        text: `Tổng cộng ${list.length} lần hoàn thành · Chọn một lần làm bài để xem lại điểm số & lời giải chi tiết:`
+        text: isPreview
+          ? `Tổng cộng ${list.length} lần làm thử · Chọn một lần để xem lại điểm số & lời giải chi tiết:`
+          : `Tổng cộng ${list.length} lần hoàn thành · Chọn một lần làm bài để xem lại điểm số & lời giải chi tiết:`
       }),
       historyBody,
       h(
@@ -6917,10 +9309,10 @@ export async function renderPracticeRoomsPortal({
             class: `mc-btn mc-btn-primary is-${eType}`,
             onclick: () => {
               cleanupAndClose();
-              openExamEntryFlow(ex, { isPreview: false });
+              openExamEntryFlow(ex, { isPreview });
             }
           },
-          'Làm lại đề'
+          isPreview ? 'Làm thử lại đề' : 'Làm lại đề'
         )
       )
     );
@@ -6940,9 +9332,11 @@ export async function renderPracticeRoomsPortal({
   }
 
   function openExamActionChoiceModal(ex) {
-    const att = attemptsByExam[ex.id] || { inProgressAttempt: null, history: [] };
+    const att = attemptsByExam[ex.id] || { inProgressAttempt: null, history: [], previewInProgressAttempt: null, previewHistory: [] };
     const inProg = att.inProgressAttempt;
     const history = att.history || [];
+    const previewInProg = att.previewInProgressAttempt || null;
+    const previewHistory = att.previewHistory || [];
     const eType = String(ex.examType || 'thptqg').toLowerCase();
     const titleId = `mc-exam-choice-title-${Date.now()}`;
 
@@ -6985,6 +9379,10 @@ export async function renderPracticeRoomsPortal({
       '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15.5 14"/></svg>';
 
     const showClassResultsBtn = Boolean(effectiveCanViewClassResults && !viewingPastPool);
+    const nowRef = getServerNow();
+    const isClosedForStudent = Boolean(
+      !showClassResultsBtn && ex.status === 'published' && ex.scheduledClosesAt && nowRef >= ex.scheduledClosesAt
+    );
     const classResultsChoiceBtn = showClassResultsBtn
       ? h(
           'button',
@@ -7003,7 +9401,7 @@ export async function renderPracticeRoomsPortal({
             h('strong', { class: 'mc-exam-choice-title', text: '1. Kết quả học sinh' }),
             h('span', {
               class: 'mc-exam-choice-sub',
-              text: 'Xem điểm số, lượt đã nộp, chưa làm và giám sát toàn màn hình của đề này'
+              text: 'Xem điểm số học sinh, lượt làm thử của Ban điều hành và giám sát toàn màn hình'
             })
           )
         )
@@ -7013,8 +9411,10 @@ export async function renderPracticeRoomsPortal({
       'button',
       {
         type: 'button',
-        class: `mc-exam-choice-card-btn ${showClassResultsBtn ? 'is-secondary' : 'is-primary'} is-${eType}`,
+        disabled: isClosedForStudent,
+        class: `mc-exam-choice-card-btn ${showClassResultsBtn || isClosedForStudent ? 'is-secondary' : 'is-primary'} is-${eType}`,
         onclick: () => {
+          if (isClosedForStudent) return;
           cleanupAndClose();
           openExamEntryFlow(ex, { isPreview: showClassResultsBtn });
         }
@@ -7023,10 +9423,19 @@ export async function renderPracticeRoomsPortal({
       h(
         'span',
         { class: 'mc-exam-choice-copy' },
-        h('strong', { class: 'mc-exam-choice-title', text: showClassResultsBtn ? '3. Làm thử đề' : doExamLabel }),
+        h('strong', {
+          class: 'mc-exam-choice-title',
+          text: isClosedForStudent
+            ? '1. Đề đã đóng'
+            : showClassResultsBtn
+              ? (previewInProg ? '3. Tiếp tục làm thử đề' : '3. Làm thử đề')
+              : doExamLabel
+        }),
         h('span', {
           class: 'mc-exam-choice-sub',
-          text: `${ex.questionCount || 0} câu · ${ex.durationMinutes || 90} phút · Bấm giờ thi trực tuyến`
+          text: isClosedForStudent
+            ? `Đề đã đóng lúc ${formatScheduleShortVi(ex.scheduledClosesAt)} · Bạn vẫn có thể xem chữa đề và lịch sử làm bài`
+            : `${ex.questionCount || 0} câu · ${ex.durationMinutes || 90} phút · Bấm giờ thi trực tuyến`
         })
       )
     );
@@ -7053,6 +9462,35 @@ export async function renderPracticeRoomsPortal({
         h('span', { class: 'mc-exam-choice-sub', text: solSummary })
       )
     );
+
+    const previewHistoryIcon = h('span', { class: `mc-exam-choice-icon is-hist-${eType}`, 'aria-hidden': 'true' });
+    previewHistoryIcon.innerHTML =
+      '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15.5 14"/></svg>';
+
+    const staffPreviewHistoryBtn =
+      showClassResultsBtn && previewHistory.length > 0
+        ? h(
+            'button',
+            {
+              type: 'button',
+              class: `mc-exam-choice-card-btn is-secondary is-history is-${eType}`,
+              onclick: () => {
+                cleanupAndClose();
+                openExamHistoryModal(ex, previewHistory, { isPreview: true });
+              }
+            },
+            previewHistoryIcon,
+            h(
+              'span',
+              { class: 'mc-exam-choice-copy' },
+              h('strong', { class: 'mc-exam-choice-title', text: '4. Lịch sử làm thử' }),
+              h('span', {
+                class: 'mc-exam-choice-sub',
+                text: `${previewHistory.length} lần làm thử · Xem lại điểm số & lời giải chi tiết`
+              })
+            )
+          )
+        : null;
 
     const historyBtn =
       !showClassResultsBtn && history.length > 0
@@ -7102,7 +9540,9 @@ export async function renderPracticeRoomsPortal({
       h(
         'div',
         { class: 'mc-exam-choice-list' },
-        ...(showClassResultsBtn ? [classResultsChoiceBtn, viewSolutionBtn, doExamBtn] : [doExamBtn, viewSolutionBtn, historyBtn])
+        ...(showClassResultsBtn
+          ? [classResultsChoiceBtn, viewSolutionBtn, doExamBtn, staffPreviewHistoryBtn]
+          : [doExamBtn, viewSolutionBtn, historyBtn])
       )
     );
 
@@ -7124,7 +9564,7 @@ export async function renderPracticeRoomsPortal({
   function openExamEntryFlow(exam, { isPreview = false } = {}) {
     const eType = String(exam.examType || 'thptqg').toLowerCase();
     const attInfo = attemptsByExam[exam.id];
-    const inProg = !isPreview ? attInfo?.inProgressAttempt || null : null;
+    const inProg = isPreview ? attInfo?.previewInProgressAttempt || null : attInfo?.inProgressAttempt || null;
 
     if (eType === 'thptqg') {
       if (inProg) {
@@ -7132,7 +9572,7 @@ export async function renderPracticeRoomsPortal({
           practiceMode: inProg.practiceMode,
           sectionKey: inProg.sectionKey,
           selectedCombination: inProg.selectedCombination,
-          isPreview: false
+          isPreview
         });
         return;
       }
@@ -7288,7 +9728,7 @@ export async function renderPracticeRoomsPortal({
     const hsaParts = [
       {
         key: 'part_1',
-        title: 'Phần 1: Toán học và Xử lý số liệu (Tư duy Định lượng)',
+        title: 'Phần 1: Tư duy Định lượng',
         meta: '75 phút · 50 câu hỏi · 50 điểm'
       },
       {
@@ -7311,7 +9751,7 @@ export async function renderPracticeRoomsPortal({
         h('span', { class: 'mc-hsa-9s-logo-block is-s', text: 'S' }),
         h('span', { class: 'mc-hsa-9s-logo-block is-a', text: 'A' })
       ),
-      h('div', { class: 'mc-tsa-9s-modal-subtitle', text: 'KỲ THI ĐÁNH GIÁ NĂNG LỰC ĐHQGHN' }),
+      h('div', { class: 'mc-tsa-9s-modal-subtitle', text: 'KỲ THI ĐÁNH GIÁ NĂNG LỰC' }),
       h('h3', { class: 'mc-tsa-9s-modal-heading', text: formatExamTitleDisplay(exam.title) || 'Đề thi thử HSA' }),
       h('h4', { class: 'mc-tsa-9s-sec-heading', text: 'Chọn hình thức làm bài' }),
       h(
@@ -7411,13 +9851,18 @@ export async function renderPracticeRoomsPortal({
   }
 
   // Mở trình chỉnh sửa đề thi (cho Giáo viên / Trợ giảng / Admin)
-  async function openExistingExamInEditor(examIdToEdit) {
+  async function openExistingExamInEditor(examIdToEdit, focusOpts = {}) {
     try {
       status('Đang tải dữ liệu đề thi...', false, 'loading');
       const detail = await api(`/api/admin/practice/exams/${examIdToEdit}`);
       status('');
       openWordExamUploadWorkspace({
         initialExam: detail.exam,
+        initialOpenReports: Array.isArray(detail.openReports) ? detail.openReports : [],
+        focusQuestionId: focusOpts.focusQuestionId || null,
+        focusQuestionCode: focusOpts.focusQuestionCode || null,
+        focusQuestionOrder: focusOpts.focusQuestionOrder || null,
+        onReportsUpdated: () => reloadPortal(),
         defaultExamType: detail.exam?.exam_type || activeExamType || 'thptqg',
         access,
         api,
@@ -7454,25 +9899,175 @@ export async function renderPracticeRoomsPortal({
     if (!defaultDuration[selectedExamType]) selectedExamType = 'thptqg';
     let selectedGrade = [10, 11, 12].includes(Number(defaultTargetGrade)) ? Number(defaultTargetGrade) : 12;
     let allowPartialStructure = true;
+    let bulkScheduledOpenValue = '';
+    let bulkScheduledCloseValue = '';
     let queue = [];
     let lastRawFiles = [];
     let parsing = false;
     let publishing = false;
+    let stopping = false;
     let noticeText = '';
     let noticeIsError = false;
+    let parseController = null;
+    let parseStopMode = null; // null | 'pause' | 'close'
+    let parseProgress = { current: 0, total: 0, fileName: '' };
+    let publishController = null;
+    let publishStopMode = null; // null | 'pause' | 'close'
+    let publishProgress = { okCount: 0, totalTargets: 0, currentTitle: '' };
+    let activeConfirmDialog = null;
+
+    const onBulkBeforeUnload = (e) => {
+      if (!parsing && !publishing) return;
+      e.preventDefault();
+      e.returnValue = '';
+    };
+
+    const destroyModal = () => {
+      activeConfirmDialog?.close?.();
+      activeConfirmDialog = null;
+      window.removeEventListener('beforeunload', onBulkBeforeUnload);
+      document.removeEventListener('keydown', onModalKeyDown);
+      backdrop.remove();
+    };
+
+    const onModalKeyDown = (event) => {
+      if (event.key === 'Escape' && !activeConfirmDialog) {
+        event.preventDefault();
+        requestCloseModal();
+      }
+    };
+
+    window.addEventListener('beforeunload', onBulkBeforeUnload);
+    document.addEventListener('keydown', onModalKeyDown);
+
+    function requestCloseModal() {
+      if (stopping) return;
+      if (activeConfirmDialog) return;
+
+      if (parsing) {
+        activeConfirmDialog = openUploadInterruptConfirmModal({
+          title: 'Dừng đọc tệp & đóng cửa sổ?',
+          subtitle: `Hệ thống đang phân tích bộ đề ${parseProgress.current || 1}/${parseProgress.total || 1}${parseProgress.fileName ? ` (${parseProgress.fileName})` : ''}.`,
+          detailLines: [
+            'Quá trình đọc tệp mới diễn ra trên máy tính của bạn, chưa có dữ liệu nào được lưu lên hệ thống.',
+            'Bạn có thể giữ lại các bộ đề đã đọc xong hoặc dừng và đóng cửa sổ ngay.'
+          ],
+          stayLabel: 'Tiếp tục đọc',
+          pauseLabel: 'Dừng đọc (giữ đề đã đọc)',
+          closeLabel: 'Dừng & Đóng',
+          onStay: () => {
+            activeConfirmDialog = null;
+          },
+          onPause: () => {
+            activeConfirmDialog = null;
+            if (!parsing) return;
+            parseStopMode = 'pause';
+            stopping = true;
+            noticeText = 'Đang dừng phân tích tệp...';
+            noticeIsError = false;
+            try { parseController?.abort(); } catch {}
+            render();
+          },
+          onConfirmClose: () => {
+            activeConfirmDialog = null;
+            if (!parsing) {
+              destroyModal();
+              return;
+            }
+            parseStopMode = 'close';
+            stopping = true;
+            try { parseController?.abort(); } catch {}
+            destroyModal();
+          }
+        });
+        return;
+      }
+
+      if (publishing) {
+        activeConfirmDialog = openUploadInterruptConfirmModal({
+          title: 'Đang phát hành bộ đề lên hệ thống',
+          subtitle: `Đã phát hành ${publishProgress.okCount}/${publishProgress.totalTargets} bộ đề${publishProgress.currentTitle ? ` · Đang tải "${publishProgress.currentTitle}"` : ''}.`,
+          detailLines: [
+            `Các bộ đề đã phát hành xong (${publishProgress.okCount} bộ đề) được giữ nguyên an toàn trong Phòng luyện.`,
+            'Bộ đề đang tải dở sẽ được dừng và tự động dọn sạch tệp tạm trên Google Drive (hoặc hoàn tất nốt nếu đang ở bước lưu chỉ mục cuối), không để lại đề lỗi.',
+            'Các bộ đề còn lại trong hàng chờ sẽ ngừng tải lên.'
+          ],
+          stayLabel: 'Tiếp tục đăng tải',
+          pauseLabel: 'Dừng tải (giữ cửa sổ)',
+          closeLabel: 'Dừng & Đóng',
+          onStay: () => {
+            activeConfirmDialog = null;
+          },
+          onPause: () => {
+            activeConfirmDialog = null;
+            if (!publishing) return;
+            publishStopMode = 'pause';
+            stopping = true;
+            noticeText = 'Đang dừng đăng tải và dọn tệp tạm của bộ đề đang xử lý...';
+            noticeIsError = false;
+            try { publishController?.abort(); } catch {}
+            render();
+          },
+          onConfirmClose: () => {
+            activeConfirmDialog = null;
+            if (!publishing) {
+              destroyModal();
+              return;
+            }
+            publishStopMode = 'close';
+            stopping = true;
+            noticeText = 'Đang dừng an toàn và dọn tệp tạm trước khi đóng cửa sổ...';
+            noticeIsError = false;
+            try { publishController?.abort(); } catch {}
+            render();
+          }
+        });
+        return;
+      }
+
+      const unpublishedCount = queue.filter((item) => item.state === 'pending' || item.state === 'error').length;
+      const publishedCount = queue.filter((item) => item.state === 'published').length;
+      if (unpublishedCount > 0) {
+        activeConfirmDialog = openUploadInterruptConfirmModal({
+          title: 'Đóng danh sách đề chưa phát hành?',
+          subtitle: publishedCount > 0
+            ? `Đã phát hành ${publishedCount} bộ đề (đã lưu an toàn). Còn ${unpublishedCount} bộ đề trong danh sách chờ chưa phát hành.`
+            : `Có ${unpublishedCount} bộ đề đã phân tích xong nhưng chưa bấm Phát hành.`,
+          detailLines: [
+            'Nếu đóng ngay lúc này, các bộ đề chưa phát hành trong hàng chờ sẽ bị hủy và cần chọn lại tệp nếu muốn đăng sau.'
+          ],
+          stayLabel: 'Ở lại phát hành',
+          closeLabel: 'Đóng & Hủy hàng chờ',
+          onStay: () => {
+            activeConfirmDialog = null;
+          },
+          onConfirmClose: () => {
+            activeConfirmDialog = null;
+            destroyModal();
+          }
+        });
+        return;
+      }
+
+      destroyModal();
+    }
 
     const closeBtn = h('button', {
       type: 'button',
       class: 'mc-modal-close',
       'aria-label': 'Đóng hộp thoại',
-      onclick: () => { if (!parsing && !publishing) backdrop.remove(); },
+      onclick: requestCloseModal,
       text: '×'
     });
 
+    const allowDirectPdf = selectedExamType === 'hsa' || selectedExamType === 'tsa';
     const bulkFilesInput = h('input', {
       type: 'file',
       'data-bulk-files': '1',
-      accept: '.docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      accept:
+        allowDirectPdf
+          ? '.pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+          : '.docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document',
       multiple: true,
       hidden: true,
       onchange: (e) => {
@@ -7500,7 +10095,12 @@ export async function renderPracticeRoomsPortal({
       h(
         'div',
         { class: 'mc-modal-header' },
-        h('h3', { text: `Đăng tải nhiều đề ${selectedExamType.toUpperCase()} (Word .docx)` }),
+        h('h3', {
+          text:
+            allowDirectPdf
+              ? `Đăng tải nhiều đề ${selectedExamType.toUpperCase()} (Bộ đề full PDF / Cặp PDF / Word .docx)`
+              : `Đăng tải nhiều đề ${selectedExamType.toUpperCase()} (Word .docx)`
+        }),
         closeBtn
       ),
       bulkFilesInput,
@@ -7509,7 +10109,7 @@ export async function renderPracticeRoomsPortal({
       footerBox
     );
     backdrop.append(card);
-    backdrop.onclick = () => { if (!parsing && !publishing) backdrop.remove(); };
+    backdrop.onclick = requestCloseModal;
     document.body.append(backdrop);
 
     const isItemPublishable = (item) =>
@@ -7525,28 +10125,56 @@ export async function renderPracticeRoomsPortal({
       if (!rawFiles.length || parsing || publishing) return;
       lastRawFiles = Array.from(rawFiles);
       parsing = true;
+      stopping = false;
+      parseStopMode = null;
+      parseController = new AbortController();
+      parseProgress = { current: 0, total: rawFiles.length, fileName: '' };
       noticeText = `Đang đọc ${rawFiles.length} tệp theo phương thức ${selectedExamType.toUpperCase()}...`;
       noticeIsError = false;
       queue = [];
       render();
 
       try {
-        const grouped = groupBulkExamSourceFiles(rawFiles);
+        const grouped = groupBulkExamSourceFiles(rawFiles, { allowPdf: allowDirectPdf });
         const ignoredCount = Number(grouped.ignoredCount || 0);
-        if (!grouped.groups.length) {
-          noticeText = 'Không tìm thấy tệp Word (.docx) hợp lệ nào trong danh sách đã chọn.';
+        const activeGroups =
+          allowDirectPdf
+            ? grouped.groups
+            : grouped.groups.filter((g) => g.kind !== 'pdf');
+        if (!activeGroups.length) {
+          noticeText =
+            allowDirectPdf
+              ? 'Không tìm thấy tệp đề PDF (.pdf) hoặc Word (.docx) hợp lệ nào trong danh sách đã chọn.'
+              : 'Không tìm thấy tệp Word (.docx) hợp lệ nào trong danh sách đã chọn.';
           noticeIsError = true;
           return;
         }
 
         const built = [];
-        for (let i = 0; i < grouped.groups.length; i++) {
-          const g = grouped.groups[i];
-          const docxFile = g.docxFiles[0];
-          noticeText = `Đang phân tích đề ${i + 1}/${grouped.groups.length}: ${docxFile.name}...`;
+        let abortedParsing = false;
+        for (let i = 0; i < activeGroups.length; i++) {
+          if (parseController.signal.aborted || !backdrop.isConnected) {
+            abortedParsing = true;
+            break;
+          }
+          const g = activeGroups[i];
+          const isPdfGroup = g.kind === 'pdf';
+          const sourceFiles = isPdfGroup ? g.pdfFiles : g.docxFiles;
+          const primaryFile = sourceFiles[0];
+          parseProgress = { current: i + 1, total: activeGroups.length, fileName: primaryFile.name };
+          noticeText = `Đang phân tích đề ${i + 1}/${activeGroups.length}: ${primaryFile.name}...`;
           render();
           try {
-            const parsed = await parseWordExamFiles([docxFile], { expectedExamType: selectedExamType });
+            const parsed = isPdfGroup
+              ? await parseHsaPdfExamFiles(sourceFiles, {
+                  expectedExamType: selectedExamType,
+                  signal: parseController.signal
+                })
+              : await parseWordExamFiles(sourceFiles, { expectedExamType: selectedExamType });
+            if (parseController.signal.aborted || !backdrop.isConnected) {
+              abortedParsing = true;
+              break;
+            }
             const declaredType = parsed.hasExamTypeCommand ? parsed.meta?.examType : null;
             const methodMismatchError =
               declaredType && declaredType !== selectedExamType
@@ -7556,7 +10184,7 @@ export async function renderPracticeRoomsPortal({
             const rawCode = String(parsed.meta?.examCode || (g.orderNum && g.orderNum < 1000 ? String(g.orderNum).padStart(2, '0') : String(i + 1).padStart(2, '0')));
             const fallbackBase = g.folderHint && extractBulkExamNumber(g.folderHint) != null
               ? g.folderHint
-              : docxFile.name.replace(/\.docx$/i, '');
+              : primaryFile.name.replace(/\.(?:docx|pdf)$/i, '');
             const rawTitle = parsed.meta?.title || fallbackBase;
             const itemTitle = formatExamTitleDisplay(rawTitle) || rawTitle;
             const hasExplicitGrade = Boolean(parsed.meta?.grade && [10, 11, 12].includes(Number(parsed.meta.grade)));
@@ -7565,10 +10193,10 @@ export async function renderPracticeRoomsPortal({
             const missingImages = missingPracticeImageIds(parsed.questions || []);
             const noteParts = [];
             if (methodMismatchError) noteParts.push(methodMismatchError);
-            if (parsed.errors?.length) noteParts.push(`Lỗi đọc Word: ${parsed.errors[0]}`);
+            if (parsed.errors?.length) noteParts.push(`Lỗi đọc đề: ${parsed.errors[0]}`);
             if (missingImages.size) noteParts.push(`Thiếu ${missingImages.size} ảnh`);
             if (!structure.valid && structure.errors?.length) noteParts.push(structure.errors[0]);
-            const oversized = docxFile.size > 10 * 1024 * 1024 ? docxFile : null;
+            const oversized = sourceFiles.find((f) => f.size > 10 * 1024 * 1024) || null;
             if (oversized) noteParts.push(`Tệp "${oversized.name}" vượt quá 10 MB`);
 
             const item = {
@@ -7576,11 +10204,12 @@ export async function renderPracticeRoomsPortal({
               groupKey: g.groupKey,
               title: itemTitle,
               examType: itemType,
+              examMode: parsed.meta?.examMode || 'full',
               examCode: rawCode,
               hasExplicitGrade,
               targetGrade: itemGrade,
               durationMinutes: defaultDuration[itemType] || 195,
-              docxFiles: [docxFile],
+              docxFiles: sourceFiles,
               questions: parsed.questions || [],
               questionCount: (parsed.questions || []).length,
               parseErrors: [
@@ -7601,35 +10230,60 @@ export async function renderPracticeRoomsPortal({
               : (item.note || 'Chưa đủ điều kiện phát hành');
             built.push(item);
           } catch (err) {
+            if (err?.name === 'AbortError' || parseController.signal.aborted) {
+              abortedParsing = true;
+              break;
+            }
             built.push({
               id: `bulk_${i + 1}`,
               groupKey: g.groupKey,
               title: g.groupKey,
               examType: selectedExamType,
+              examMode: 'full',
               examCode: String(i + 1).padStart(2, '0'),
               hasExplicitGrade: false,
               targetGrade: selectedGrade,
               durationMinutes: defaultDuration[selectedExamType] || 195,
-              docxFiles: [docxFile],
+              docxFiles: sourceFiles,
               questions: [],
               questionCount: 0,
-              parseErrors: [err?.message || 'Không đọc được tệp .docx'],
+              parseErrors: [err?.message || 'Không đọc được tệp đề'],
               structure: { valid: false, errors: [] },
               missingImages: new Set(),
-              note: err?.message || 'Không đọc được tệp .docx',
+              note: err?.message || 'Không đọc được tệp đề',
               state: 'invalid',
-              statusText: err?.message || 'Lỗi đọc tệp .docx',
+              statusText: err?.message || 'Lỗi đọc tệp đề',
               publishedExamId: null
             });
           }
         }
+        if (parseStopMode === 'close' || !backdrop.isConnected) {
+          return;
+        }
         queue = built;
         const readyCount = queue.filter((x) => x.state === 'pending').length;
-        noticeText = `Đã nhận diện ${queue.length} bộ đề ${selectedExamType.toUpperCase()} (${readyCount}/${queue.length} đề sẵn sàng phát hành${ignoredCount ? `, tự bỏ qua ${ignoredCount} tệp lưu tạm ngoài .docx` : ''}).`;
-        noticeIsError = readyCount === 0;
+        if (abortedParsing) {
+          noticeText = built.length
+            ? `Đã dừng đọc tệp. Giữ lại ${built.length}/${activeGroups.length} bộ đề đã đọc xong (${readyCount} đề sẵn sàng phát hành).`
+            : 'Đã dừng đọc tệp theo yêu cầu.';
+          noticeIsError = false;
+        } else {
+          noticeText = `Đã nhận diện ${queue.length} bộ đề ${selectedExamType.toUpperCase()} (${readyCount}/${queue.length} đề sẵn sàng phát hành${ignoredCount ? `, tự bỏ qua ${ignoredCount} tệp không hỗ trợ` : ''}).`;
+          noticeIsError = readyCount === 0;
+        }
       } finally {
         parsing = false;
-        render();
+        stopping = false;
+        parseController = null;
+        const shouldClose = parseStopMode === 'close';
+        parseStopMode = null;
+        if (shouldClose && backdrop.isConnected) {
+          destroyModal();
+        } else if (backdrop.isConnected) {
+          activeConfirmDialog?.close?.();
+          activeConfirmDialog = null;
+          render();
+        }
       }
     }
 
@@ -7637,16 +10291,39 @@ export async function renderPracticeRoomsPortal({
       if (parsing || publishing) return;
       const targets = queue.filter((item) => (item.state === 'pending' || item.state === 'error') && isItemPublishable(item));
       if (!targets.length) return;
+      const parsedBulkOpen = parseDatetimeLocalValue(bulkScheduledOpenValue);
+      const parsedBulkClose = parseDatetimeLocalValue(bulkScheduledCloseValue);
+      if (Number.isNaN(parsedBulkOpen) || Number.isNaN(parsedBulkClose)) {
+        noticeText = 'Thời điểm hẹn giờ phát hành hoặc đóng đề không hợp lệ.';
+        noticeIsError = true;
+        render();
+        return;
+      }
+      if (parsedBulkOpen && parsedBulkClose && parsedBulkClose <= parsedBulkOpen) {
+        noticeText = 'Thời điểm đóng đề phải sau thời điểm phát hành đề.';
+        noticeIsError = true;
+        render();
+        return;
+      }
       publishing = true;
-      closeBtn.disabled = true;
+      stopping = false;
+      publishStopMode = null;
+      publishController = new AbortController();
       let okCount = 0;
       let errCount = 0;
+      let wasAborted = false;
+      publishProgress = { okCount: 0, totalTargets: targets.length, currentTitle: '' };
       render();
 
       try {
         for (let i = 0; i < queue.length; i++) {
+          if (publishController.signal.aborted) {
+            wasAborted = true;
+            break;
+          }
           const item = queue[i];
           if ((item.state !== 'pending' && item.state !== 'error') || !isItemPublishable(item)) continue;
+          publishProgress = { okCount, totalTargets: targets.length, currentTitle: item.title };
           item.state = 'uploading';
           item.statusText = 'Đang chuẩn bị tải lên...';
           render();
@@ -7658,15 +10335,18 @@ export async function renderPracticeRoomsPortal({
               examId: null,
               isNewExam: true,
               examType: item.examType,
-              examMode: 'full',
+              examMode: item.examMode || 'full',
               targetGrade: item.targetGrade,
               schoolYearId: modalAccess?.currentSchoolYearId || 'year-2026-2027',
               examCode: item.examCode,
               title: item.title,
               durationMinutes: item.durationMinutes,
+              scheduledOpensAt: parsedBulkOpen,
+              scheduledClosesAt: parsedBulkClose,
               uploadedSourceFiles: [...item.docxFiles],
               stagedSourceFiles: [],
               questions: item.questions,
+              signal: publishController.signal,
               onProgress: ({ stage, completedCount, totalCount }) => {
                 item.statusText = stage === 'staging'
                   ? `Đang tải lên (${completedCount}/${totalCount} tệp)...`
@@ -7680,25 +10360,60 @@ export async function renderPracticeRoomsPortal({
             item.questions = [];
             item.statusText = `✓ Đã phát hành (${saved.examId})`;
             okCount++;
+            publishProgress.okCount = okCount;
+            if (publishController.signal.aborted) {
+              wasAborted = true;
+              break;
+            }
           } catch (err) {
+            if (err?.name === 'AbortError' || publishController.signal.aborted) {
+              wasAborted = true;
+              item.state = 'pending';
+              item.statusText = 'Đã dừng tải lên (đã dọn tệp tạm) — bấm Phát hành để tải tiếp';
+              break;
+            }
             item.state = 'error';
             item.statusText = `Lỗi: ${err?.message || 'Không thể phát hành bộ đề.'}`;
             errCount++;
           }
           render();
         }
-        noticeText = errCount === 0
-          ? `Hoàn tất: đã phát hành ${okCount}/${targets.length} bộ đề ${selectedExamType.toUpperCase()}!`
-          : `Đã phát hành ${okCount}/${targets.length} bộ đề (${errCount} bộ lỗi).`;
-        noticeIsError = errCount > 0;
+        if (wasAborted) {
+          noticeText = okCount > 0
+            ? `Đã dừng đăng tải: ${okCount}/${targets.length} bộ đề đã phát hành an toàn; đã dọn sạch tệp tạm của bộ đề đang xử lý.`
+            : 'Đã dừng đăng tải theo yêu cầu và dọn sạch tệp tạm.';
+          noticeIsError = false;
+        } else {
+          noticeText = errCount === 0
+            ? `Hoàn tất: đã phát hành ${okCount}/${targets.length} bộ đề ${selectedExamType.toUpperCase()}!`
+            : `Đã phát hành ${okCount}/${targets.length} bộ đề (${errCount} bộ lỗi).`;
+          noticeIsError = errCount > 0;
+        }
         if (okCount > 0) {
-          modalStatus(`Đã phát hành ${okCount} bộ đề ${selectedExamType.toUpperCase()}!`, false, 'success');
+          modalStatus(
+            wasAborted
+              ? `Đã dừng đăng tải: đã lưu ${okCount}/${targets.length} bộ đề ${selectedExamType.toUpperCase()} và dọn tệp tạm.`
+              : `Đã phát hành ${okCount} bộ đề ${selectedExamType.toUpperCase()}!`,
+            false,
+            'success'
+          );
           if (typeof onSaved === 'function') await onSaved();
+        } else if (wasAborted && publishStopMode === 'close') {
+          modalStatus('Đã dừng đăng tải và dọn sạch tệp tạm.', false);
         }
       } finally {
         publishing = false;
-        closeBtn.disabled = false;
-        render();
+        stopping = false;
+        publishController = null;
+        const shouldClose = publishStopMode === 'close';
+        publishStopMode = null;
+        activeConfirmDialog?.close?.();
+        activeConfirmDialog = null;
+        if (shouldClose && backdrop.isConnected) {
+          destroyModal();
+        } else if (backdrop.isConnected) {
+          render();
+        }
       }
     }
 
@@ -7757,7 +10472,7 @@ export async function renderPracticeRoomsPortal({
             onclick: () => bulkFilesInput.click()
           },
           uiIcon('fileText'),
-          h('span', { text: 'Chọn nhiều đề Word (.docx)' })
+          h('span', { text: allowDirectPdf ? 'Chọn nhiều tệp PDF / Word' : 'Chọn nhiều đề Word (.docx)' })
         ),
         h(
           'button',
@@ -7768,7 +10483,7 @@ export async function renderPracticeRoomsPortal({
             onclick: () => bulkDirInput.click()
           },
           uiIcon('folder'),
-          h('span', { text: 'Chọn thư mục chứa đề Word' })
+          h('span', { text: allowDirectPdf ? 'Chọn thư mục chứa bộ đề' : 'Chọn thư mục chứa đề Word' })
         )
       );
 
@@ -7849,24 +10564,88 @@ export async function renderPracticeRoomsPortal({
         h('span', { text: 'Cho phép phát hành đề rút gọn / thiếu câu lẻ môn tự chọn' })
       );
 
-      bodyBox.append(controls, pickGrid, bulkAiBar, partialCheckRow);
+      const bulkScheduleGrid = h(
+        'div',
+        { class: 'mc-bulk-schedule-grid' },
+        h(
+          'div',
+          { class: 'mc-field-label' },
+          h('label', { class: 'mc-schedule-label', for: 'sched-bulk-open', text: 'Hẹn giờ phát hành chung (tuỳ chọn)' }),
+          h(
+            'div',
+            { class: 'mc-schedule-input-row' },
+            h('input', {
+              id: 'sched-bulk-open',
+              type: 'datetime-local',
+              class: 'mc-input',
+              value: bulkScheduledOpenValue,
+              disabled: parsing || publishing,
+              onchange: (e) => {
+                bulkScheduledOpenValue = e.target.value;
+                render();
+              }
+            }),
+            bulkScheduledOpenValue
+              ? h(
+                  'button',
+                  {
+                    type: 'button',
+                    class: 'mc-btn mc-btn-outline mc-schedule-clear-btn',
+                    disabled: parsing || publishing,
+                    onclick: () => {
+                      bulkScheduledOpenValue = '';
+                      render();
+                    }
+                  },
+                  'Xóa'
+                )
+              : null
+          )
+        ),
+        h(
+          'div',
+          { class: 'mc-field-label' },
+          h('label', { class: 'mc-schedule-label', for: 'sched-bulk-close', text: 'Hẹn giờ đóng đề chung (tuỳ chọn)' }),
+          h(
+            'div',
+            { class: 'mc-schedule-input-row' },
+            h('input', {
+              id: 'sched-bulk-close',
+              type: 'datetime-local',
+              class: 'mc-input',
+              value: bulkScheduledCloseValue,
+              disabled: parsing || publishing,
+              onchange: (e) => {
+                bulkScheduledCloseValue = e.target.value;
+                render();
+              }
+            }),
+            bulkScheduledCloseValue
+              ? h(
+                  'button',
+                  {
+                    type: 'button',
+                    class: 'mc-btn mc-btn-outline mc-schedule-clear-btn',
+                    disabled: parsing || publishing,
+                    onclick: () => {
+                      bulkScheduledCloseValue = '';
+                      render();
+                    }
+                  },
+                  'Xóa'
+                )
+              : null
+          )
+        )
+      );
+
+      bodyBox.append(controls, bulkScheduleGrid, pickGrid, bulkAiBar, partialCheckRow);
       if (noticeText) {
         bodyBox.append(h('p', { class: noticeIsError ? 'form-error' : 'meta', text: noticeText }));
       }
 
-      const list = h('div', { class: 'mc-reports-list' });
-      if (!queue.length) {
-        list.append(
-          h(
-            'div',
-            { class: 'mc-bulk-empty-box' },
-            h('p', {
-              class: 'meta',
-              text: 'Đăng cùng lúc nhiều đề độc lập thuộc 1 phương thức; mỗi tệp .docx tạo thành 1 đề riêng.'
-            })
-          )
-        );
-      } else {
+      if (queue.length > 0) {
+        const list = h('div', { class: 'mc-reports-list' });
         for (const item of queue) {
           const questionCountLabel = Number.isFinite(item.questionCount) ? item.questionCount : item.questions.length;
           list.append(
@@ -7886,20 +10665,37 @@ export async function renderPracticeRoomsPortal({
             )
           );
         }
+        bodyBox.append(list);
       }
-      bodyBox.append(list);
 
       const readyCount = queue.filter((x) => (x.state === 'pending' || x.state === 'error') && isItemPublishable(x)).length;
-      closeBtn.disabled = parsing || publishing;
+      closeBtn.disabled = stopping;
+      const cancelOrCloseBtn = h(
+        'button',
+        {
+          type: 'button',
+          class: publishing ? 'mc-btn mc-btn-danger-outline' : 'mc-btn mc-btn-outline',
+          'data-bulk-cancel': '1',
+          disabled: stopping,
+          onclick: requestCloseModal
+        },
+        stopping
+          ? 'Đang dừng...'
+          : publishing
+            ? 'Dừng đăng tải'
+            : parsing
+              ? 'Dừng đọc tệp'
+              : 'Đóng'
+      );
       const publishBtn = h('button', {
         type: 'button',
         class: 'mc-btn mc-btn-primary',
         'data-bulk-publish': '1',
-        disabled: parsing || publishing || readyCount === 0,
+        disabled: parsing || publishing || stopping || readyCount === 0,
         onclick: publishAllPending
-      }, publishing ? 'Đang phát hành...' : `Phát hành ${readyCount} đề ${selectedExamType.toUpperCase()}`);
+      }, stopping ? 'Đang dừng...' : publishing ? 'Đang phát hành...' : `Phát hành ${readyCount} đề ${selectedExamType.toUpperCase()}`);
 
-      footerBox.append(publishBtn);
+      footerBox.append(cancelOrCloseBtn, publishBtn);
     }
 
     render();
@@ -8178,11 +10974,26 @@ export async function renderPracticeRoomsPortal({
           status,
           onSaved: reloadPortal
         });
+      let currentOpenReportCount = Number(access.openReportCount) || 0;
+      const syncOpenReportCountUi = (nextCount) => {
+        currentOpenReportCount = Math.max(0, Number(nextCount) || 0);
+        const headerBtn = document.querySelector('.mc-report-errors-btn');
+        if (headerBtn) {
+          const existingPill = headerBtn.querySelector('.mc-report-count-pill');
+          if (currentOpenReportCount > 0) {
+            if (existingPill) existingPill.textContent = String(currentOpenReportCount);
+            else headerBtn.append(h('span', { class: 'mc-report-count-pill', text: String(currentOpenReportCount) }));
+          } else if (existingPill) {
+            existingPill.remove();
+          }
+        }
+      };
       const openErrorReports = () =>
         openErrorReportsManagerModal({
           api,
           status,
-          onOpenExamEditor: openExistingExamInEditor
+          onOpenExamEditor: openExistingExamInEditor,
+          onOpenCountChange: syncOpenReportCountUi
         });
       const toolItems = [];
       if (allowUpload && access.canManageAny) {
@@ -8190,6 +11001,15 @@ export async function renderPracticeRoomsPortal({
           label: 'Đăng tải nhiều đề (cùng phương thức)',
           icon: 'plus',
           onSelect: openBulkUpload
+        });
+        toolItems.push({
+          label: bulkSelectMode ? 'Thoát chế độ chọn nhiều đề' : 'Chọn nhiều đề để xóa',
+          icon: 'checkAll',
+          onSelect: () => {
+            bulkSelectMode = !bulkSelectMode;
+            if (!bulkSelectMode) selectedExamIds.clear();
+            renderLobby();
+          }
         });
       }
       if (includePastPool && scopedPastGradePools.length > 0) {
@@ -8209,6 +11029,7 @@ export async function renderPracticeRoomsPortal({
       if (allowUpload && access.canManageAny) {
         toolItems.push({
           label: 'Báo lỗi câu hỏi',
+          hint: currentOpenReportCount > 0 ? String(currentOpenReportCount) : '',
           icon: 'flag',
           onSelect: openErrorReports
         });
@@ -8237,6 +11058,7 @@ export async function renderPracticeRoomsPortal({
       if (!allowUpload && access.canManageAny) {
         mobileCollapsedItems.push({
           label: 'Báo lỗi câu hỏi',
+          hint: currentOpenReportCount > 0 ? String(currentOpenReportCount) : '',
           icon: 'flag',
           onSelect: openErrorReports
         });
@@ -8278,8 +11100,8 @@ export async function renderPracticeRoomsPortal({
               {
                 type: 'button',
                 class: 'mc-btn mc-btn-primary',
-                'aria-label': '+ Đăng tải đề Word (.docx)',
-                title: 'Đăng tải đề Word (.docx)',
+                'aria-label': (activeExamType === 'hsa' || activeExamType === 'tsa') ? '+ Đăng tải đề PDF / Word' : '+ Đăng tải đề Word (.docx)',
+                title: (activeExamType === 'hsa' || activeExamType === 'tsa') ? 'Đăng tải đề PDF / Word (.pdf, .docx)' : 'Đăng tải đề Word (.docx)',
                 onclick: () =>
                   openWordExamUploadWorkspace({
                     initialExam: null,
@@ -8298,8 +11120,8 @@ export async function renderPracticeRoomsPortal({
                     }
                   })
               },
-              h('span', { class: 'mc-label-full', text: '+ Đăng tải đề Word (.docx)' }),
-              h('span', { class: 'mc-label-short', 'aria-hidden': 'true', text: '+ Đăng đề Word' })
+              h('span', { class: 'mc-label-full', text: (activeExamType === 'hsa' || activeExamType === 'tsa') ? '+ Đăng tải đề PDF / Word' : '+ Đăng tải đề Word (.docx)' }),
+              h('span', { class: 'mc-label-short', 'aria-hidden': 'true', text: (activeExamType === 'hsa' || activeExamType === 'tsa') ? '+ Đăng đề' : '+ Đăng đề Word' })
             )
           : null,
         allowUpload && access.canManageAny
@@ -8345,7 +11167,10 @@ export async function renderPracticeRoomsPortal({
               },
               uiIcon('flag', 15),
               h('span', { class: 'mc-label-full', text: 'Báo lỗi câu hỏi' }),
-              h('span', { class: 'mc-label-short', 'aria-hidden': 'true', text: 'Báo lỗi' })
+              h('span', { class: 'mc-label-short', 'aria-hidden': 'true', text: 'Báo lỗi' }),
+              currentOpenReportCount > 0
+                ? h('span', { class: 'mc-report-count-pill', text: String(currentOpenReportCount) })
+                : null
             )
           : null,
         actionMenuEl
@@ -8845,14 +11670,14 @@ export async function renderPracticeRoomsPortal({
         },
         {
           key: 'hsa',
-          badge: 'HSA · ĐHQG HÀ NỘI',
+          badge: 'HSA · ĐÁNH GIÁ NĂNG LỰC',
           title: 'Phòng luyện HSA',
           coverSrc: withBasePath('/practice-covers/hsa.webp'),
           colorClass: 'is-hsa'
         },
         {
           key: 'tsa',
-          badge: 'TSA · ĐHBK HÀ NỘI',
+          badge: 'TSA · ĐÁNH GIÁ TƯ DUY',
           title: 'Phòng luyện TSA',
           coverSrc: withBasePath('/practice-covers/tsa.webp'),
           colorClass: 'is-tsa'
@@ -8972,13 +11797,13 @@ export async function renderPracticeRoomsPortal({
         coverSrc: withBasePath('/practice-covers/thptqg.webp')
       },
       hsa: {
-        breadcrumbLabel: 'Phòng luyện HSA (ĐHQG Hà Nội)',
+        breadcrumbLabel: 'Phòng luyện HSA (Đánh giá năng lực)',
         shortBreadcrumbLabel: 'Phòng HSA',
         title: 'Phòng luyện HSA',
         coverSrc: withBasePath('/practice-covers/hsa.webp')
       },
       tsa: {
-        breadcrumbLabel: 'Phòng luyện TSA (ĐHBK Hà Nội)',
+        breadcrumbLabel: 'Phòng luyện TSA (Đánh giá tư duy)',
         shortBreadcrumbLabel: 'Phòng TSA',
         title: 'Phòng luyện TSA',
         coverSrc: withBasePath('/practice-covers/tsa.webp')
@@ -9016,6 +11841,7 @@ export async function renderPracticeRoomsPortal({
           type: 'button',
           class: 'mc-breadcrumb-root',
           onclick: () => {
+            clearBulkSelection({ exitMode: true });
             selectedResultsExam = null;
             viewingPastPool = false;
             activeExamType = null;
@@ -9092,8 +11918,24 @@ export async function renderPracticeRoomsPortal({
       const renderResultsData = (payload) => {
         const submittedAll = Array.isArray(payload?.submitted) ? payload.submitted : [];
         const missingAll = Array.isArray(payload?.missing) ? payload.missing : [];
+        const staffPreviewsAll = Array.isArray(payload?.staffPreviews) ? payload.staffPreviews : [];
         const availClasses = Array.isArray(payload?.availableClasses) ? payload.availableClasses : [];
         const showClassInline = !scopedClassId && availClasses.length > 1;
+
+        const formatPracticeScopeLabel = (item) => {
+          const parts = [];
+          if (item?.practiceMode === 'section' && item?.sectionKey && item.sectionKey !== 'all') {
+            parts.push(item.sectionKey === 'part_1' ? 'Phần 1' : item.sectionKey === 'part_2' ? 'Phần 2' : 'Phần 3');
+          }
+          if (item?.selectedCombination) {
+            parts.push(
+              String(item.selectedCombination).toLowerCase() === 'english'
+                ? 'Tiếng Anh'
+                : String(item.selectedCombination).toUpperCase()
+            );
+          }
+          return parts.join(' · ');
+        };
 
         const formatViolationText = (s) => {
           const isAutoSubmit = s.submissionReason === 'fullscreen_violation_limit';
@@ -9115,6 +11957,14 @@ export async function renderPracticeRoomsPortal({
           return missingAll.filter((m) => {
             if (!q) return true;
             return `${m.studentName || ''} ${m.studentCode || ''} ${m.className || ''}`.toLowerCase().includes(q);
+          });
+        };
+
+        const getFilteredStaffPreviews = () => {
+          const q = resultsSearch.trim().toLowerCase();
+          return staffPreviewsAll.filter((p) => {
+            if (!q) return true;
+            return `${p.staffName || ''} ${p.roleLabel || ''} ${formatPracticeScopeLabel(p)}`.toLowerCase().includes(q);
           });
         };
 
@@ -9162,12 +12012,33 @@ export async function renderPracticeRoomsPortal({
           },
           `Chưa làm (${missingAll.length})`
         );
+        const staffPreviewTabBtn = h(
+          'button',
+          {
+            type: 'button',
+            role: 'tab',
+            'aria-selected': String(resultsTab === 'staff_preview'),
+            title: 'Kết quả làm thử đề của Ban điều hành',
+            class: `mc-room-segmented-tab is-${currentThemeType}${resultsTab === 'staff_preview' ? ' is-active' : ''}`,
+            onclick: () => {
+              if (resultsTab === 'staff_preview') return;
+              resultsTab = 'staff_preview';
+              renderResultsData(payload);
+            }
+          },
+          `Làm thử (${staffPreviewsAll.length})`
+        );
 
         const tabsGroup = h(
           'div',
-          { class: 'mc-room-segmented-tabs mc-er-tabs', role: 'tablist', 'aria-label': 'Trạng thái nộp bài của học sinh' },
+          {
+            class: 'mc-room-segmented-tabs mc-er-tabs has-staff-tab',
+            role: 'tablist',
+            'aria-label': 'Trạng thái nộp bài của học sinh và lượt làm thử của Ban điều hành'
+          },
           submittedTabBtn,
-          missingTabBtn
+          missingTabBtn,
+          staffPreviewTabBtn
         );
 
         const erSearchIcon = h('span', { class: 'ops-search-icon', 'aria-hidden': 'true' });
@@ -9178,8 +12049,11 @@ export async function renderPracticeRoomsPortal({
           type: 'search',
           class: 'ops-search-input',
           value: resultsSearch,
-          placeholder: 'Tìm tên, mã HS…',
-          'aria-label': 'Tìm học sinh trong kết quả đề luyện',
+          placeholder: resultsTab === 'staff_preview' ? 'Tìm tên, vai trò BĐH…' : 'Tìm tên, mã HS…',
+          'aria-label':
+            resultsTab === 'staff_preview'
+              ? 'Tìm thành viên Ban điều hành trong kết quả làm thử'
+              : 'Tìm học sinh trong kết quả đề luyện',
           oninput: (e) => {
             resultsSearch = e.target.value;
             drawTableOnly();
@@ -9187,7 +12061,7 @@ export async function renderPracticeRoomsPortal({
         });
 
         const classSelect =
-          !scopedClassId && availClasses.length > 1
+          resultsTab !== 'staff_preview' && !scopedClassId && availClasses.length > 1
             ? h(
                 'select',
                 {
@@ -9236,6 +12110,50 @@ export async function renderPracticeRoomsPortal({
                 .toLowerCase()
                 .replace(/[^a-z0-9_-]+/g, '-');
               const dateStr = new Date().toISOString().slice(0, 10);
+              if (resultsTab === 'staff_preview') {
+                const rows = getFilteredStaffPreviews();
+                if (!rows.length) {
+                  status('Không có dữ liệu làm thử của Ban điều hành để xuất CSV.', true);
+                  return;
+                }
+                const headers = [
+                  'Thanh_vien_BDH',
+                  'Vai_tro',
+                  'Lan_lam_thu',
+                  'Pham_vi',
+                  'Trang_thai',
+                  'Diem',
+                  'Thang_diem',
+                  'Thoi_gian_lam_giay',
+                  'Thoi_diem_nop'
+                ];
+                const lines = [
+                  headers.map(safeCsvCell).join(','),
+                  ...rows.map((p) =>
+                    [
+                      p.staffName || '',
+                      p.roleLabel || '',
+                      p.attemptNo ?? 1,
+                      formatPracticeScopeLabel(p) || 'Cả đề',
+                      p.status === 'submitted' ? 'Đã nộp' : 'Đang làm thử',
+                      p.status === 'submitted' ? (p.score ?? 0) : '',
+                      p.status === 'submitted' ? (p.maxScore ?? 0) : '',
+                      p.status === 'submitted' ? (p.timeSpentSeconds ?? '') : '',
+                      p.status === 'submitted' ? formatDateTimeVi(p.submittedAt) : formatDateTimeVi(p.startedAt)
+                    ]
+                      .map(safeCsvCell)
+                      .join(',')
+                  )
+                ];
+                const blob = new Blob([`\uFEFF${lines.join('\n')}`], { type: 'text/csv;charset=utf-8' });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = `mc-lam-thu-bdh-${slug}-${dateStr}.csv`;
+                a.click();
+                setTimeout(() => URL.revokeObjectURL(url), 1000);
+                return;
+              }
               if (resultsTab === 'missing') {
                 const rows = getFilteredMissing();
                 if (!rows.length) {
@@ -9354,6 +12272,109 @@ export async function renderPracticeRoomsPortal({
         bodyHost.replaceChildren(tableHost);
 
         function drawTableOnly() {
+          if (resultsTab === 'staff_preview') {
+            const rows = getFilteredStaffPreviews();
+            if (!rows.length) {
+              tableHost.replaceChildren(
+                h('p', {
+                  class: 'mc-er-empty',
+                  text: staffPreviewsAll.length
+                    ? 'Không tìm thấy lượt làm thử phù hợp.'
+                    : 'Chưa có lượt làm thử đề nào từ Ban điều hành.'
+                })
+              );
+              return;
+            }
+            const tbl = h(
+              'table',
+              { class: 'ops-console-table mc-exam-results-table mc-exam-staff-preview-table' },
+              h(
+                'thead',
+                {},
+                h(
+                  'tr',
+                  {},
+                  h('th', { text: 'Ban điều hành' }),
+                  h('th', { text: 'Điểm' }),
+                  h('th', { text: 'Thời gian' }),
+                  h('th', { class: 'mc-er-col-right', text: 'Chi tiết' })
+                )
+              ),
+              h(
+                'tbody',
+                {},
+                ...rows.map((p) => {
+                  const isSubmitted = p.status === 'submitted';
+                  const scopeLabel = formatPracticeScopeLabel(p);
+                  const openPreviewResult = () =>
+                    openAttemptResultById(targetExam, p.attemptId, {
+                      returnToClassResults: true,
+                      isPreview: true
+                    });
+                  const rowProps = isSubmitted
+                    ? {
+                        class: 'mc-er-clickable-row',
+                        tabindex: '0',
+                        role: 'button',
+                        'aria-label': `Xem bài làm thử lần ${p.attemptNo} của ${p.staffName || 'Ban điều hành'}`,
+                        title: 'Bấm để xem bài làm thử, điểm số & lời giải chi tiết',
+                        onclick: openPreviewResult,
+                        onkeydown: (e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            openPreviewResult();
+                          }
+                        }
+                      }
+                    : {};
+                  return h(
+                    'tr',
+                    rowProps,
+                    h(
+                      'td',
+                      {},
+                      h(
+                        'div',
+                        { class: 'mc-er-student-line' },
+                        h('strong', { class: 'mc-er-student-name', title: p.staffName, text: p.staffName || 'Ban điều hành' }),
+                        p.roleLabel
+                          ? h('span', { class: 'mc-er-class-chip is-staff-role', text: p.roleLabel })
+                          : null,
+                        h('span', { class: 'mc-er-student-code', text: `Lần ${p.attemptNo || 1}` }),
+                        scopeLabel ? h('span', { class: 'mc-er-class-chip', text: scopeLabel }) : null
+                      )
+                    ),
+                    h(
+                      'td',
+                      {},
+                      h(
+                        'div',
+                        { class: 'mc-er-score-cell' },
+                        h('strong', { text: isSubmitted ? `${p.score}/${p.maxScore}` : '—' })
+                      )
+                    ),
+                    h(
+                      'td',
+                      { class: 'mc-er-time-cell' },
+                      isSubmitted
+                        ? `${formatCompactDurationVi(p.timeSpentSeconds)} · ${formatCompactDateTimeVi(p.submittedAt)}`
+                        : `Bắt đầu ${formatCompactDateTimeVi(p.startedAt)}`
+                    ),
+                    h(
+                      'td',
+                      { class: 'mc-er-col-right' },
+                      isSubmitted
+                        ? h('span', { class: 'mc-er-view-link', text: 'Xem bài làm' })
+                        : h('span', { class: 'mc-er-missing-status is-in-progress', text: 'Đang làm thử' })
+                    )
+                  );
+                })
+              )
+            );
+            tableHost.replaceChildren(tbl);
+            return;
+          }
+
           if (resultsTab === 'missing') {
             const rows = getFilteredMissing();
             if (!rows.length) {
@@ -9583,6 +12604,7 @@ export async function renderPracticeRoomsPortal({
                   onclick: () => {
                     if (gradeFilter === g) return;
                     gradeFilter = g;
+                    clearBulkSelection({ exitMode: true });
                     renderLobby();
                   }
                 },
@@ -9610,7 +12632,7 @@ export async function renderPracticeRoomsPortal({
               ? 'Tìm đề thi thử THPTQG môn Toán'
               : activeExamType === 'hsa'
                 ? 'Tìm đề thi Đánh giá năng lực (HSA)'
-                : 'Tìm đề thi Đánh giá Tư duy (TSA)',
+                : 'Tìm đề thi Đánh giá tư duy (TSA)',
           placeholder: 'Tìm đề…',
           oninput: (e) => {
             searchQuery = e.target.value;
@@ -9636,7 +12658,25 @@ export async function renderPracticeRoomsPortal({
           h('option', { value: 'newest', selected: sortMode === 'newest', text: 'Mới nhất' }),
           h('option', { value: 'popular', selected: sortMode === 'popular', text: 'Nhiều lượt làm' })
         )
-      )
+      ),
+      !viewingPastPool && effectiveIsStaff && access.canManageAny
+        ? h(
+            'button',
+            {
+              type: 'button',
+              class: `mc-btn mc-btn-outline mc-bulk-select-toggle-btn${bulkSelectMode ? ' is-active' : ''}`,
+              'aria-pressed': String(bulkSelectMode),
+              title: bulkSelectMode ? 'Thoát chế độ chọn nhiều đề' : 'Chọn nhiều đề để xóa cùng lúc',
+              onclick: () => {
+                bulkSelectMode = !bulkSelectMode;
+                if (!bulkSelectMode) selectedExamIds.clear();
+                renderLobby();
+              }
+            },
+            uiIcon('check', 15),
+            h('span', { text: bulkSelectMode ? 'Đang chọn' : 'Chọn nhiều' })
+          )
+        : null
     );
     root.append(searchBarRow);
 
@@ -9697,22 +12737,306 @@ export async function renderPracticeRoomsPortal({
         return;
       }
 
+      const manageableFiltered = filtered.filter((ex) => Boolean(effectiveIsStaff && access.canManageAny && ex.canManage));
+      const manageableIdSet = new Set(manageableFiltered.map((ex) => ex.id));
+      for (const sid of [...selectedExamIds]) {
+        if (!manageableIdSet.has(sid)) selectedExamIds.delete(sid);
+      }
+      const selectedInView = manageableFiltered.filter((ex) => selectedExamIds.has(ex.id));
+
+      if (bulkSelectMode && effectiveIsStaff && access.canManageAny) {
+        const totalManageable = manageableFiltered.length;
+        const allSelected = totalManageable > 0 && selectedInView.length === totalManageable;
+        const someSelected = selectedInView.length > 0 && !allSelected;
+        const splitWrap = h('div', { class: 'mc-bulk-select-split' });
+        let isBulkMenuOpen = false;
+        let cleanupBulkMenuListeners = null;
+
+        const checkboxVisual = h(
+          'span',
+          {
+            class: `mc-bulk-select-checkbox${allSelected ? ' is-checked' : someSelected ? ' is-indeterminate' : ''}`,
+            'aria-hidden': 'true'
+          },
+          allSelected ? uiIcon('check', 12) : someSelected ? uiIcon('minus', 12) : null
+        );
+
+        const selectAllItem = h(
+          'button',
+          {
+            type: 'button',
+            role: 'menuitem',
+            class: 'mc-bulk-select-menu-item',
+            text: 'Tất cả'
+          }
+        );
+
+        const clearAllItem = h(
+          'button',
+          {
+            type: 'button',
+            role: 'menuitem',
+            class: 'mc-bulk-select-menu-item',
+            text: 'Bỏ chọn tất cả'
+          }
+        );
+
+        const bulkMenuItems = [selectAllItem, clearAllItem];
+        const bulkSelectMenu = h(
+          'div',
+          {
+            class: 'mc-bulk-select-menu',
+            role: 'menu',
+            'aria-label': 'Tùy chọn chọn đề',
+            hidden: true
+          },
+          selectAllItem,
+          clearAllItem
+        );
+
+        const caretBtn = h(
+          'button',
+          {
+            type: 'button',
+            class: 'mc-bulk-select-caret',
+            disabled: totalManageable === 0,
+            'aria-haspopup': 'menu',
+            'aria-expanded': 'false',
+            'aria-label': 'Tùy chọn chọn đề'
+          },
+          uiIcon('caretDown', 16)
+        );
+
+        function closeBulkSelectMenu({ restoreFocus = false } = {}) {
+          if (!isBulkMenuOpen) return;
+          isBulkMenuOpen = false;
+          splitWrap.classList.remove('is-open');
+          caretBtn.classList.remove('is-open');
+          caretBtn.setAttribute('aria-expanded', 'false');
+          bulkSelectMenu.hidden = true;
+          if (cleanupBulkMenuListeners) {
+            cleanupBulkMenuListeners();
+            cleanupBulkMenuListeners = null;
+          }
+          if (restoreFocus && caretBtn.isConnected) {
+            caretBtn.focus();
+          }
+        }
+
+        function openBulkSelectMenu({ focusFirst = false } = {}) {
+          if (isBulkMenuOpen || caretBtn.disabled) return;
+          isBulkMenuOpen = true;
+          splitWrap.classList.add('is-open');
+          caretBtn.classList.add('is-open');
+          caretBtn.setAttribute('aria-expanded', 'true');
+          bulkSelectMenu.hidden = false;
+
+          const onDocPointerDown = (ev) => {
+            if (!splitWrap.isConnected) {
+              closeBulkSelectMenu({ restoreFocus: false });
+              return;
+            }
+            if (!splitWrap.contains(ev.target)) {
+              closeBulkSelectMenu({ restoreFocus: false });
+            }
+          };
+
+          const onDocKeyDown = (ev) => {
+            if (!splitWrap.isConnected) {
+              closeBulkSelectMenu({ restoreFocus: false });
+              return;
+            }
+            if (ev.key === 'Escape') {
+              ev.preventDefault();
+              closeBulkSelectMenu({ restoreFocus: true });
+            } else if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
+              ev.preventDefault();
+              const idx = bulkMenuItems.indexOf(document.activeElement);
+              const nextIdx =
+                idx === -1
+                  ? ev.key === 'ArrowDown'
+                    ? 0
+                    : bulkMenuItems.length - 1
+                  : (idx + (ev.key === 'ArrowDown' ? 1 : -1) + bulkMenuItems.length) % bulkMenuItems.length;
+              bulkMenuItems[nextIdx]?.focus();
+            } else if (ev.key === 'Tab') {
+              closeBulkSelectMenu({ restoreFocus: false });
+            }
+          };
+
+          document.addEventListener('pointerdown', onDocPointerDown, true);
+          document.addEventListener('keydown', onDocKeyDown);
+          cleanupBulkMenuListeners = () => {
+            document.removeEventListener('pointerdown', onDocPointerDown, true);
+            document.removeEventListener('keydown', onDocKeyDown);
+          };
+
+          if (focusFirst) {
+            selectAllItem.focus();
+          }
+        }
+
+        selectAllItem.addEventListener('click', () => {
+          for (const ex of manageableFiltered) selectedExamIds.add(ex.id);
+          closeBulkSelectMenu({ restoreFocus: false });
+          renderExamCardsGrid();
+        });
+
+        clearAllItem.addEventListener('click', () => {
+          selectedExamIds.clear();
+          closeBulkSelectMenu({ restoreFocus: false });
+          renderExamCardsGrid();
+        });
+
+        caretBtn.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          if (isBulkMenuOpen) {
+            closeBulkSelectMenu({ restoreFocus: false });
+          } else {
+            openBulkSelectMenu({ focusFirst: false });
+          }
+        });
+
+        caretBtn.addEventListener('keydown', (ev) => {
+          if (ev.key === 'ArrowDown' && !isBulkMenuOpen) {
+            ev.preventDefault();
+            openBulkSelectMenu({ focusFirst: true });
+          }
+        });
+
+        const checkboxBtn = h(
+          'button',
+          {
+            type: 'button',
+            role: 'checkbox',
+            class: 'mc-bulk-select-box',
+            disabled: totalManageable === 0,
+            'aria-checked': allSelected ? 'true' : someSelected ? 'mixed' : 'false',
+            'aria-label': selectedInView.length > 0 ? 'Bỏ chọn tất cả' : 'Chọn tất cả',
+            onclick: () => {
+              if (selectedInView.length > 0) {
+                selectedExamIds.clear();
+              } else {
+                for (const ex of manageableFiltered) selectedExamIds.add(ex.id);
+              }
+              closeBulkSelectMenu({ restoreFocus: false });
+              renderExamCardsGrid();
+            }
+          },
+          checkboxVisual
+        );
+
+        splitWrap.append(checkboxBtn, caretBtn, bulkSelectMenu);
+
+        const selectionBar = h(
+          'div',
+          { class: 'mc-bulk-selection-bar', role: 'region', 'aria-label': 'Thanh thao tác chọn nhiều đề' },
+          h(
+            'div',
+            { class: 'mc-bulk-selection-left' },
+            splitWrap,
+            h(
+              'span',
+              { class: 'mc-bulk-selection-count' },
+              h('span', { class: 'mc-label-full', text: `Đã chọn ${selectedInView.length}/${manageableFiltered.length} đề` }),
+              h('span', { class: 'mc-label-short', 'aria-hidden': 'true', text: `${selectedInView.length}/${manageableFiltered.length} đề` })
+            )
+          ),
+          h(
+            'div',
+            { class: 'mc-bulk-selection-actions' },
+            h(
+              'button',
+              {
+                type: 'button',
+                class: 'mc-btn mc-btn-danger mc-btn-sm',
+                disabled: selectedInView.length === 0,
+                'aria-label': selectedInView.length > 0 ? `Xóa ${selectedInView.length} đề đã chọn` : 'Xóa đề đã chọn',
+                onclick: () =>
+                  openBulkDeleteExamsConfirmModal(selectedInView, async (onProgress) => {
+                    const total = selectedInView.length;
+                    let deletedDone = 0;
+                    const BATCH_SIZE = 10;
+                    for (let i = 0; i < total; i += BATCH_SIZE) {
+                      const batchIds = selectedInView.slice(i, i + BATCH_SIZE).map((item) => item.id);
+                      await api('/api/admin/practice/exams', {
+                        method: 'POST',
+                        body: {
+                          action: 'bulk_delete_exams',
+                          examIds: batchIds
+                        }
+                      });
+                      deletedDone += batchIds.length;
+                      if (typeof onProgress === 'function') onProgress(deletedDone, total);
+                    }
+                    clearBulkSelection({ exitMode: true });
+                    status(`Đã xóa ${total} đề thi khỏi phòng luyện.`, false, 'success');
+                    await reloadPortal();
+                  })
+              },
+              uiIcon('trash', 15),
+              h('span', { class: 'mc-label-full', text: selectedInView.length > 0 ? `Xóa ${selectedInView.length} đề đã chọn` : 'Xóa đề đã chọn' }),
+              h('span', { class: 'mc-label-short', 'aria-hidden': 'true', text: selectedInView.length > 0 ? `Xóa (${selectedInView.length})` : 'Xóa' })
+            ),
+            h(
+              'button',
+              {
+                type: 'button',
+                class: 'mc-btn mc-btn-outline mc-btn-sm',
+                onclick: () => {
+                  clearBulkSelection({ exitMode: true });
+                  renderLobby();
+                }
+              },
+              'Hủy'
+            )
+          )
+        );
+        gridSection.append(selectionBar);
+      }
+
+      const nowRef = getServerNow();
       const cardsGrid = h('div', { class: 'session-visual-grid mc-9study-cards-grid' });
       for (const ex of filtered) {
-        const att = attemptsByExam[ex.id] || { inProgressAttempt: null, history: [] };
+        const att = attemptsByExam[ex.id] || { inProgressAttempt: null, history: [], previewInProgressAttempt: null, previewHistory: [] };
         const inProg = att.inProgressAttempt;
         const history = att.history || [];
+        const previewInProg = att.previewInProgressAttempt || null;
+        const previewHistory = att.previewHistory || [];
         const latestAttempt = history[history.length - 1] || null;
         const canManageExam = Boolean(effectiveIsStaff && access.canManageAny && ex.canManage);
         const showClassResultsCardAction = Boolean(effectiveCanViewClassResults && !viewingPastPool);
+        const isScheduledPending = Boolean(
+          ex.status === 'published' && ex.scheduledOpensAt && ex.scheduledOpensAt > nowRef
+        );
+        const isClosedExam = Boolean(
+          ex.status === 'published' && ex.scheduledClosesAt && ex.scheduledClosesAt <= nowRef
+        );
+        const isBulkSelectableCard = Boolean(bulkSelectMode && canManageExam);
+        const isBulkSelectedCard = Boolean(isBulkSelectableCard && selectedExamIds.has(ex.id));
+        const toggleCardBulkSelect = () => {
+          if (!isBulkSelectableCard) return;
+          if (selectedExamIds.has(ex.id)) selectedExamIds.delete(ex.id);
+          else selectedExamIds.add(ex.id);
+          renderExamCardsGrid();
+        };
 
         const cardMenuItems = [];
         if (showClassResultsCardAction && !canManageExam) {
           cardMenuItems.push({
             label: 'Làm thử',
+            hint: previewInProg ? 'Đang dở' : '',
             icon: 'play',
             onSelect: () => openExamEntryFlow(ex, { isPreview: true })
           });
+          if (previewHistory.length > 0) {
+            cardMenuItems.push({
+              label: 'Lịch sử làm thử',
+              hint: `${previewHistory.length} lần`,
+              icon: 'history',
+              onSelect: () => openExamHistoryModal(ex, previewHistory, { isPreview: true })
+            });
+          }
         }
         if (history.length > 0) {
           cardMenuItems.push({
@@ -9732,9 +13056,77 @@ export async function renderPracticeRoomsPortal({
             },
             {
               label: 'Làm thử',
+              hint: previewInProg ? 'Đang dở' : '',
               icon: 'play',
               onSelect: () => openExamEntryFlow(ex, { isPreview: true })
             },
+            ...(previewHistory.length > 0
+              ? [
+                  {
+                    label: 'Lịch sử làm thử',
+                    hint: `${previewHistory.length} lần`,
+                    icon: 'history',
+                    onSelect: () => openExamHistoryModal(ex, previewHistory, { isPreview: true })
+                  }
+                ]
+              : []),
+            {
+              label: 'Hẹn giờ mở / đóng',
+              hint: isScheduledPending ? 'Đang hẹn mở' : isClosedExam ? 'Đã đóng' : ex.scheduledClosesAt ? 'Có hẹn đóng' : '',
+              icon: 'calendar',
+              onSelect: () => openExamScheduleModal(ex, { api, status, onSaved: reloadPortal })
+            },
+            ...(isScheduledPending
+              ? [
+                  {
+                    label: 'Phát hành ngay',
+                    icon: 'eye',
+                    onSelect: async () => {
+                      try {
+                        await api('/api/admin/practice/exams', {
+                          method: 'POST',
+                          body: {
+                            action: 'change_status',
+                            examId: ex.id,
+                            status: 'published',
+                            releaseNow: true,
+                            allowPartialStructure: true
+                          }
+                        });
+                        status('Đã phát hành đề thi ngay lập tức!', false, 'success');
+                        reloadPortal();
+                      } catch (err) {
+                        status(err?.message || 'Không thể phát hành ngay đề này.', true);
+                      }
+                    }
+                  }
+                ]
+              : []),
+            ...(isClosedExam
+              ? [
+                  {
+                    label: 'Mở lại đề ngay',
+                    icon: 'refresh',
+                    onSelect: async () => {
+                      try {
+                        await api('/api/admin/practice/exams', {
+                          method: 'POST',
+                          body: {
+                            action: 'update_schedule',
+                            examId: ex.id,
+                            scheduledClosesAt: null,
+                            allowPartialStructure: true
+                          }
+                        });
+                        status('Đã mở lại đề thi cho học sinh.', false, 'success');
+                        reloadPortal();
+                      } catch (err) {
+                        status(err?.message || 'Không thể mở lại đề này.', true);
+                      }
+                    }
+                  }
+                ]
+              : []),
             {
               label: ex.status === 'published' ? 'Ẩn nháp' : 'Phát hành',
               icon: ex.status === 'published' ? 'eyeOff' : 'eye',
@@ -9792,24 +13184,38 @@ export async function renderPracticeRoomsPortal({
         const cornerLabel =
           ex.status === 'draft'
             ? `BẢN NHÁP · MÃ ${ex.examCode || '01'}`
-            : `${(ex.examType || 'thptqg').toUpperCase()} · ĐỀ ${ex.examCode || '01'}`;
+            : isScheduledPending
+              ? `HẸN MỞ · ĐỀ ${ex.examCode || '01'}`
+              : isClosedExam
+                ? `ĐÃ ĐÓNG · ĐỀ ${ex.examCode || '01'}`
+                : `${(ex.examType || 'thptqg').toUpperCase()} · ĐỀ ${ex.examCode || '01'}`;
 
-        const doExamButtonText = inProg
-          ? 'Tiếp tục làm'
-          : history.length > 0
-            ? 'Làm lại đề'
-            : 'Làm đề';
+        const scheduleNoteText = isScheduledPending
+          ? `Mở lúc ${formatScheduleShortVi(ex.scheduledOpensAt)}${ex.scheduledClosesAt ? ` · Đóng ${formatScheduleShortVi(ex.scheduledClosesAt)}` : ''}`
+          : isClosedExam
+            ? `Đã đóng lúc ${formatScheduleShortVi(ex.scheduledClosesAt)}`
+            : ex.scheduledClosesAt && ex.scheduledClosesAt > nowRef
+              ? `Hạn đóng: ${formatScheduleShortVi(ex.scheduledClosesAt)}`
+              : '';
+
+        const doExamButtonText = isClosedExam
+          ? 'Đã đóng đề'
+          : inProg
+            ? 'Tiếp tục làm'
+            : history.length > 0
+              ? 'Làm lại đề'
+              : 'Làm đề';
 
         const card = h(
           'article',
           {
-            class: `session-grid-card mc-room-hub-card is-${ex.examType}${ex.status === 'draft' ? ' is-draft-card' : ''}`
+            class: `session-grid-card mc-room-hub-card is-${ex.examType}${ex.status === 'draft' ? ' is-draft-card' : ''}${isScheduledPending ? ' is-scheduled-card' : ''}${isClosedExam ? ' is-closed-card' : ''}${isBulkSelectableCard ? ' is-bulk-selectable' : ''}${isBulkSelectedCard ? ' is-bulk-selected' : ''}`
           },
           h(
             'div',
             {
               class: `session-card-cover has-custom-cover is-clickable mc-room-hub-cover is-${ex.examType}`,
-              onclick: () => openExamActionChoiceModal(ex)
+              onclick: () => (isBulkSelectableCard ? toggleCardBulkSelect() : openExamActionChoiceModal(ex))
             },
             h('img', {
               src: cardCoverSrc,
@@ -9818,9 +13224,28 @@ export async function renderPracticeRoomsPortal({
               loading: 'lazy',
               draggable: false
             }),
+            isBulkSelectableCard
+              ? h(
+                  'button',
+                  {
+                    type: 'button',
+                    role: 'checkbox',
+                    'aria-checked': String(isBulkSelectedCard),
+                    'aria-label': `Chọn đề ${formatExamTitleDisplay(ex.title) || ex.examCode || ''}`,
+                    class: `mc-card-select-check${isBulkSelectedCard ? ' is-checked' : ''}`,
+                    onclick: (e) => {
+                      e.stopPropagation();
+                      toggleCardBulkSelect();
+                    }
+                  },
+                  isBulkSelectedCard ? uiIcon('check', 14) : null
+                )
+              : null,
             h(
               'div',
-              { class: `session-cover-corner-tag mc-room-hub-corner is-${ex.examType}` },
+              {
+                class: `session-cover-corner-tag mc-room-hub-corner is-${ex.examType}${isScheduledPending ? ' is-scheduled' : ''}${isClosedExam ? ' is-closed' : ''}`
+              },
               h('span', { text: cornerLabel })
             )
           ),
@@ -9831,7 +13256,7 @@ export async function renderPracticeRoomsPortal({
               class: 'session-grid-title mc-room-hub-title',
               text: formatExamTitleDisplay(ex.title),
               title: formatExamTitleDisplay(ex.title),
-              onclick: () => openExamActionChoiceModal(ex)
+              onclick: () => (isBulkSelectableCard ? toggleCardBulkSelect() : openExamActionChoiceModal(ex))
             }),
             h(
               'div',
@@ -9854,6 +13279,16 @@ export async function renderPracticeRoomsPortal({
                     })
                   : null
             ),
+            scheduleNoteText
+              ? h(
+                  'div',
+                  {
+                    class: `mc-room-exam-schedule-note${isScheduledPending ? ' is-scheduled' : ''}${isClosedExam ? ' is-closed' : ''}`
+                  },
+                  uiIcon('clock', 13),
+                  h('span', { text: scheduleNoteText })
+                )
+              : null,
             h(
               'div',
               { class: 'mc-card-actions-row is-dual-actions' },
@@ -9861,15 +13296,23 @@ export async function renderPracticeRoomsPortal({
                 'button',
                 {
                   type: 'button',
-                  class: `session-grid-cta-btn mc-room-hub-cta is-${ex.examType}${!showClassResultsCardAction && inProg ? ' is-resume' : ''}`,
+                  class: `session-grid-cta-btn mc-room-hub-cta is-${ex.examType}${!showClassResultsCardAction && inProg ? ' is-resume' : ''}${!showClassResultsCardAction && isClosedExam ? ' is-closed-cta' : ''}`,
                   onclick: () =>
-                    showClassResultsCardAction
-                      ? openExamClassResults(ex)
-                      : openExamEntryFlow(ex, { isPreview: false })
+                    isBulkSelectableCard
+                      ? toggleCardBulkSelect()
+                      : showClassResultsCardAction
+                        ? openExamClassResults(ex)
+                        : isClosedExam
+                          ? openExamActionChoiceModal(ex)
+                          : openExamEntryFlow(ex, { isPreview: false })
                 },
-                showClassResultsCardAction ? 'Kết quả HS' : doExamButtonText
+                isBulkSelectableCard
+                  ? (isBulkSelectedCard ? 'Đã chọn' : 'Chọn đề')
+                  : showClassResultsCardAction
+                    ? 'Kết quả HS'
+                    : doExamButtonText
               ),
-              typeof onOpenExamSolution === 'function'
+              !isBulkSelectableCard && typeof onOpenExamSolution === 'function'
                 ? h(
                     'button',
                     {
@@ -9880,7 +13323,7 @@ export async function renderPracticeRoomsPortal({
                     'Xem chữa đề'
                   )
                 : null,
-              cardMenuItems.length > 0
+              !isBulkSelectableCard && cardMenuItems.length > 0
                 ? createActionMenu({
                     iconOnly: true,
                     ariaLabel: canManageExam

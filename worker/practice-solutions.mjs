@@ -1047,7 +1047,7 @@ export async function practiceSolutions(request, path, { db, actor, session = nu
   const access = await computePracticeAccess(db, actor);
   const sharedExamIds = await loadSharedExamIdsForYear(db, [exam], access.currentSchoolYearId);
   demand(
-    isStudentAllowedExam(access, exam, sharedExamIds),
+    isStudentAllowedExam(access, exam, sharedExamIds, Date.now()),
     403,
     'Bạn không có quyền truy cập đề luyện này.'
   );

@@ -1,18 +1,22 @@
 // Copyright (c) 2026 HeiuNG. All Rights Reserved.
 import { refreshGoogleAccessToken } from './google-oauth.mjs';
+import { getD1StorageMetrics } from './d1-practice-store.mjs';
 
 export const FIREBASE_HOSTING_BANDWIDTH_LIMIT_BYTES = 10 * 1024 ** 3; // 10 GB / tháng
 export const FIREBASE_HOSTING_STORAGE_LIMIT_BYTES = 10 * 1024 ** 3; // 10 GB
 export const FIREBASE_AUTH_MAU_LIMIT = 50_000;
 export const CLOUDFLARE_WORKER_DAILY_LIMIT = 100_000;
+export const CLOUDFLARE_WORKER_PAID_MONTHLY_LIMIT = 10_000_000;
+export const CLOUDFLARE_D1_FREE_LIMIT_BYTES = 500 * 1024 ** 2; // 500 MB (Free)
+export const CLOUDFLARE_D1_PAID_LIMIT_BYTES = 5 * 1024 ** 3; // 5 GB (Workers Paid)
 export const SUPABASE_DB_LIMIT_BYTES = 500 * 1024 ** 2; // 500 MB
 export const SUPABASE_EGRESS_LIMIT_BYTES = 5 * 1024 ** 3; // 5 GB / tháng
 export const QUOTA_CACHE_TTL_MS = 10 * 60 * 1000; // 10 phút
 
 export const DEFAULT_CLOUDFLARE_ACCOUNT_ID = '';
-export const DEFAULT_GCP_PROJECT_ID = '';
-export const DEFAULT_DRIVE_OWNER = '';
-export const DEFAULT_SUPABASE_PROJECT_REF = '';
+export const DEFAULT_GCP_PROJECT_ID = 'mathcenter';
+export const DEFAULT_DRIVE_OWNER = 'admin@example.com';
+export const DEFAULT_SUPABASE_PROJECT_REF = 'demoprojectref000001';
 
 let quotaCache = null; // { expiresAt, value, key }
 let gcpTokenCache = null; // { cacheKey, accessToken, expiresAt }
@@ -340,7 +344,7 @@ export async function fetchCloudflareWorkerMetrics(env = {}, { fetchImpl = fetch
   const nowIso = new Date(now).toISOString();
 
   const query = `
-    query LtchOpsQuotas($accountTag: string!, $todayStart: Time!, $monthStart: Time!, $now: Time!) {
+    query McOpsQuotas($accountTag: string!, $todayStart: Time!, $monthStart: Time!, $now: Time!) {
       viewer {
         accounts(filter: { accountTag: $accountTag }) {
           today: pagesFunctionsInvocationsAdaptiveGroups(
@@ -440,7 +444,7 @@ export async function fetchGoogleDriveQuota(env = {}, { fetchImpl = fetch } = {}
     }
     const about = await resp.json();
     const ownerEmail = String(about?.user?.emailAddress || '').toLowerCase();
-    const expectedOwner = String(env?.DRIVE_OWNER_EMAIL || DEFAULT_DRIVE_OWNER).trim(); if (ownerEmail && expectedOwner && ownerEmail !== expectedOwner) {
+    if (ownerEmail && ownerEmail !== DEFAULT_DRIVE_OWNER) {
       return { configured: true, ok: false, source: 'unconfigured', errorCode: 'drive_wrong_owner' };
     }
     const q = about?.storageQuota || {};
@@ -572,16 +576,17 @@ export async function collectInfrastructureQuotas({
   now = Date.now(),
   fetchImpl = fetch
 } = {}) {
-  const cacheKey = `${Boolean(env?.CLOUDFLARE_ANALYTICS_TOKEN)}|${Boolean(env?.GCP_MONITORING_SA_JSON)}|${Boolean(env?.GOOGLE_DRIVE_REFRESH_TOKEN)}`;
+  const cacheKey = `${Boolean(env?.CLOUDFLARE_ANALYTICS_TOKEN)}|${Boolean(env?.GCP_MONITORING_SA_JSON)}|${Boolean(env?.GOOGLE_DRIVE_REFRESH_TOKEN)}|${String(env?.CLOUDFLARE_WORKER_PLAN || '')}|${Boolean(db?._d1)}`;
   if (!forceRefresh && quotaCache && quotaCache.key === cacheKey && quotaCache.expiresAt > now) {
     return quotaCache.value;
   }
 
-  const [hostingRes, cfRes, driveRes, supaRes] = await Promise.allSettled([
+  const [hostingRes, cfRes, driveRes, supaRes, d1Res] = await Promise.allSettled([
     fetchFirebaseHostingMetrics(env, { fetchImpl, now }),
     fetchCloudflareWorkerMetrics(env, { fetchImpl, now }),
     fetchGoogleDriveQuota(env, { fetchImpl }),
-    fetchSupabaseQuotaAndRollups(db, { now })
+    fetchSupabaseQuotaAndRollups(db, { now }),
+    db?._d1 ? getD1StorageMetrics(db._d1) : Promise.resolve(null)
   ]);
 
   const hosting = hostingRes.status === 'fulfilled' ? hostingRes.value : { configured: false, ok: false, source: 'estimated' };
@@ -590,6 +595,7 @@ export async function collectInfrastructureQuotas({
   const supa = supaRes.status === 'fulfilled'
     ? supaRes.value
     : { dbSizeBytes: null, mcTablesBytes: null, monthlyActiveUsers: null, rollupsAvailable: false, todayRequests: 0, monthRequests: 0, monthApiEgressBytes: 0, monthHostingTransferBytes: 0 };
+  const d1Metrics = d1Res.status === 'fulfilled' ? d1Res.value : null;
 
   const monthLabel = formatMonthLabel(now);
   const utcDate = getUtcDateString(now);
@@ -638,26 +644,32 @@ export async function collectInfrastructureQuotas({
     consoleUrl: `https://console.firebase.google.com/project/${DEFAULT_GCP_PROJECT_ID}/authentication/usage`
   };
 
-  // 3. Cloudflare Worker / Pages Functions (100,000 req/day UTC)
-  const cfUsed = cf.ok ? cf.requestsToday : supa.todayRequests;
+  // 3. Cloudflare Worker / Pages Functions (100,000 req/day Free or 10,000,000 req/month Paid)
+  const isCfPaid = String(env?.CLOUDFLARE_WORKER_PLAN || '').trim().toLowerCase() === 'paid';
+  const cfUsed = isCfPaid
+    ? (cf.ok ? cf.requestsMonth : supa.monthRequests)
+    : (cf.ok ? cf.requestsToday : supa.todayRequests);
+  const cfLimit = isCfPaid ? CLOUDFLARE_WORKER_PAID_MONTHLY_LIMIT : CLOUDFLARE_WORKER_DAILY_LIMIT;
   const cfSource = cf.ok ? 'official' : 'estimated';
-  const cfPct = calcPct(cfUsed, CLOUDFLARE_WORKER_DAILY_LIMIT);
+  const cfPct = calcPct(cfUsed, cfLimit);
   const cfItem = {
     id: 'cloudflare_worker',
-    name: `Cloudflare Worker (${utcDate})`,
+    name: isCfPaid ? `Cloudflare Worker (${monthLabel})` : `Cloudflare Worker (${utcDate})`,
     unit: 'count',
     used: cfUsed,
-    limit: CLOUDFLARE_WORKER_DAILY_LIMIT,
+    limit: cfLimit,
     usedLabel: `${formatCountVi(cfUsed)} req`,
-    limitLabel: '100.000/ngày',
+    limitLabel: isCfPaid ? '10.000.000/tháng' : '100.000/ngày',
     pct: cfPct,
     status: quotaStatus(cfPct, true),
     source: cfSource,
     sourceLabel: sourceBadgeLabel(cfSource),
     detail: cf.ok
-      ? `Tháng này: ${formatCountVi(cf.requestsMonth)} req · Lỗi hôm nay: ${formatCountVi(cf.errorsToday)}`
-      : 'Ước tính từ số lượt gọi API ghi nhận trong ngày UTC',
-    consoleUrl: `https://dash.cloudflare.com/${DEFAULT_CLOUDFLARE_ACCOUNT_ID}/pages/view/mathclass-api/metrics`
+      ? `Hôm nay: ${formatCountVi(cf.requestsToday)} req · Tháng này: ${formatCountVi(cf.requestsMonth)} req · Lỗi hôm nay: ${formatCountVi(cf.errorsToday)}`
+      : (isCfPaid
+          ? `Ước tính tháng này · Hôm nay (${utcDate}): ${formatCountVi(supa.todayRequests)} req`
+          : 'Ước tính từ số lượt gọi API ghi nhận trong ngày UTC'),
+    consoleUrl: `https://dash.cloudflare.com/${DEFAULT_CLOUDFLARE_ACCOUNT_ID}/pages/view/mc-api/metrics`
   };
 
   // 4. Supabase Database (500 MB)
@@ -723,12 +735,34 @@ export async function collectInfrastructureQuotas({
     consoleUrl: 'https://drive.google.com/drive/quota'
   };
 
+  const items = [hostingItem, authItem, cfItem, dbItem, egressItem, driveItem];
+  if (d1Metrics) {
+    const d1Limit = isCfPaid ? CLOUDFLARE_D1_PAID_LIMIT_BYTES : CLOUDFLARE_D1_FREE_LIMIT_BYTES;
+    const d1Used = d1Metrics.sizeBytes;
+    const d1Pct = calcPct(d1Used, d1Limit);
+    items.push({
+      id: 'cloudflare_d1',
+      name: 'Cloudflare D1 (Phòng thi biên)',
+      unit: 'bytes',
+      used: d1Used,
+      limit: d1Limit,
+      usedLabel: d1Used !== null ? formatBytesVi(d1Used) : '—',
+      limitLabel: isCfPaid ? '5 GB' : '500 MB',
+      pct: d1Pct,
+      status: quotaStatus(d1Pct, d1Used !== null),
+      source: d1Used !== null ? 'official' : 'estimated',
+      sourceLabel: d1Used !== null ? 'Đo trực tiếp' : 'Đang hoạt động',
+      detail: `Bài làm trên biên: ${formatCountVi(d1Metrics.attemptCount)} · Chờ đồng bộ Supabase: ${formatCountVi(d1Metrics.pendingSupabaseSyncCount)}`,
+      consoleUrl: `https://dash.cloudflare.com/${DEFAULT_CLOUDFLARE_ACCOUNT_ID}/workers/d1`
+    });
+  }
+
   const result = {
     measuredAt: now,
     cacheTtlMs: QUOTA_CACHE_TTL_MS,
     monthLabel,
     utcDate,
-    items: [hostingItem, authItem, cfItem, dbItem, egressItem, driveItem]
+    items
   };
 
   quotaCache = {

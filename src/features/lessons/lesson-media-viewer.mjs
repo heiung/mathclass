@@ -233,7 +233,7 @@ function createDrivePopoutShield() {
     },
     mediaEl('img', {
       class: 'drive-popout-shield-logo',
-      src: withBasePath('/logo.png?v=20261119_brand_v2'),
+      src: withBasePath('/logo.png?v=20261207_brand_v3'),
       alt: 'Logo Trung tâm bồi dưỡng Toán',
       width: '36',
       height: '36',
@@ -2367,7 +2367,7 @@ export function createDriveVideoLectureElement({
       document.removeEventListener('fullscreenchange', onDocFullscreenChange);
     }
   }
-  panel._ltchDisposeVideo = disposeVideo;
+  panel._mcDisposeVideo = disposeVideo;
 
   async function mountStream({ resume = false } = {}) {
     const gen = ++loadGeneration;
@@ -3293,7 +3293,7 @@ export async function mountDriveStylePdfViewer({
 
     if (zoomSelect.value !== zoomMode) {
       zoomSelect.value = zoomMode;
-      zoomSelect._ltchSelectController?.sync?.();
+      zoomSelect._mcSelectController?.sync?.();
     }
 
     const isFitWidth = zoomMode === 'fit-width';

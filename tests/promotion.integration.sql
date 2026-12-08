@@ -1,3 +1,4 @@
+-- Copyright (c) 2026 HeiuNG. All Rights Reserved.
 -- Run only as database owner; all fixture writes roll back in this transaction.
 begin;
 insert into public.mc_accounts(uid,display_name,status,roles) values

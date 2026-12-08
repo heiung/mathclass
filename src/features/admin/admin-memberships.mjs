@@ -6,7 +6,7 @@ export const ASSISTANT_PERMISSION_CHOICES = [
   { key: 'schedule.manage', label: 'Chỉnh lịch học' },
   { key: 'attendance.write', label: 'Ghi điểm danh' },
   { key: 'materials.write', label: 'Thêm tài liệu bài giảng' },
-  { key: 'assignments.write', label: 'Giao bài và nhận xét bài nộp' },
+  { key: 'assignments.write', label: 'Giao bài và nhận xét bài tập' },
   { key: 'practice.manage', label: 'Quản lý câu hỏi & đề thi' },
   { key: 'notices.write', label: 'Đăng thông báo lớp' },
   { key: 'messages.write', label: 'Trao đổi & Diễn đàn lớp' }

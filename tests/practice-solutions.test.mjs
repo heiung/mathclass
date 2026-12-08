@@ -444,7 +444,7 @@ test('Unified per-exam Drive folder stores File đề, Video chữa, File tài l
   await assert.rejects(
     () =>
       business(
-        new Request('https://example.test/api/classes/class-12a1/lessons/psol-class-12a1-01/files', { method: 'POST' }),
+        new Request('https://mc.test/api/classes/class-12a1/lessons/psol-class-12a1-01/files', { method: 'POST' }),
         '/api/classes/class-12a1/lessons/psol-class-12a1-01/files',
         { db, actor: adminActor, env: TEST_ENV, openDrive }
       ),
@@ -453,17 +453,17 @@ test('Unified per-exam Drive folder stores File đề, Video chữa, File tài l
 
   // RBAC: grade 10 student cannot access grade 12 THPTQG exam; parent cannot access practice rooms; limited assistant cannot write
   await assert.rejects(
-    () => business(new Request(`https://example.test${endpoint}`), endpoint, { db, actor: student10Actor, env: TEST_ENV, openDrive }),
+    () => business(new Request(`https://mc.test${endpoint}`), endpoint, { db, actor: student10Actor, env: TEST_ENV, openDrive }),
     (err) => err?.status === 403
   );
   await assert.rejects(
-    () => business(new Request(`https://example.test${endpoint}`), endpoint, { db, actor: parentActor, env: TEST_ENV, openDrive }),
+    () => business(new Request(`https://mc.test${endpoint}`), endpoint, { db, actor: parentActor, env: TEST_ENV, openDrive }),
     (err) => err?.status === 403
   );
   await assert.rejects(
     () =>
       business(
-        new Request(`https://example.test${endpoint}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'update_meta', topic: 'Blocked' }) }),
+        new Request(`https://mc.test${endpoint}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'update_meta', topic: 'Blocked' }) }),
         endpoint,
         { db, actor: student12Actor, env: TEST_ENV, openDrive }
       ),
@@ -472,7 +472,7 @@ test('Unified per-exam Drive folder stores File đề, Video chữa, File tài l
   await assert.rejects(
     () =>
       business(
-        new Request(`https://example.test${endpoint}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'update_meta', topic: 'Blocked' }) }),
+        new Request(`https://mc.test${endpoint}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'update_meta', topic: 'Blocked' }) }),
         endpoint,
         { db, actor: assistantLimitedActor, env: TEST_ENV, openDrive }
       ),
@@ -480,7 +480,7 @@ test('Unified per-exam Drive folder stores File đề, Video chữa, File tài l
   );
 
   // Student 12 reads initial payload cleanly
-  const stu12Read = await business(new Request(`https://example.test${endpoint}`), endpoint, { db, actor: student12Actor, env: TEST_ENV, openDrive });
+  const stu12Read = await business(new Request(`https://mc.test${endpoint}`), endpoint, { db, actor: student12Actor, env: TEST_ENV, openDrive });
   assert.equal(stu12Read.status, 200);
   const readJson = await stu12Read.json();
   assert.equal(readJson.exam.canManage, false);
@@ -488,7 +488,7 @@ test('Unified per-exam Drive folder stores File đề, Video chữa, File tài l
 
   // Legacy source download succeeds cleanly via /solutions/source/:driveFileId
   const srcDlRes = await business(
-    new Request(`https://example.test${endpoint}/source/drv_legacy_src_1`),
+    new Request(`https://mc.test${endpoint}/source/drv_legacy_src_1`),
     `${endpoint}/source/drv_legacy_src_1`,
     { db, actor: student12Actor, env: TEST_ENV, openDrive }
   );
@@ -503,7 +503,7 @@ test('Unified per-exam Drive folder stores File đề, Video chữa, File tài l
   fd.set('file', new Blob([pdfBytes], { type: 'application/pdf' }), 'Phao LTTDTT.pdf');
 
   const upPdfRes = await business(
-    new Request(`https://example.test${filesPath}`, { method: 'POST', body: fd }),
+    new Request(`https://mc.test${filesPath}`, { method: 'POST', body: fd }),
     filesPath,
     { db, actor: assistantPracticeActor, env: TEST_ENV, openDrive }
   );
@@ -517,7 +517,7 @@ test('Unified per-exam Drive folder stores File đề, Video chữa, File tài l
   const largeSize = 724_774_184;
   const sha256 = 'a'.repeat(64);
   const startVidRes = await practiceSolutions(
-    new Request(`https://example.test${filesPath}`, {
+    new Request(`https://mc.test${filesPath}`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', origin: 'https://mathcenter.example.com' },
       body: JSON.stringify({
@@ -559,7 +559,7 @@ test('Unified per-exam Drive folder stores File đề, Video chữa, File tài l
   mock.objects.delete(`sess:${vidDbRecord.drive_file_id}`);
 
   const finRes = await practiceSolutions(
-    new Request(`https://example.test${filesPath}/${vidDbRecord.id}/chunks?status=1&uploadToken=${encodeURIComponent(startVidJson.uploadToken)}`, {
+    new Request(`https://mc.test${filesPath}/${vidDbRecord.id}/chunks?status=1&uploadToken=${encodeURIComponent(startVidJson.uploadToken)}`, {
       method: 'POST'
     }),
     `${filesPath}/${vidDbRecord.id}/chunks`,
@@ -587,7 +587,7 @@ test('Unified per-exam Drive folder stores File đề, Video chữa, File tài l
 
   // Verify /api/practice/rooms exposes solutionVideoCount, solutionDocCount & hasSolution
   const roomsRes = await business(
-    new Request('https://example.test/api/practice/rooms'),
+    new Request('https://mc.test/api/practice/rooms'),
     '/api/practice/rooms',
     { db, actor: student12Actor, env: TEST_ENV, openDrive }
   );
@@ -598,25 +598,25 @@ test('Unified per-exam Drive folder stores File đề, Video chữa, File tài l
   assert.equal(roomsJson.exams[0].hasSolution, true);
 
   // Download PDF & preview Video + delete_file
-  const pdfDl = await business(new Request(`https://example.test${filesPath}/${upPdfJson.id}`), `${filesPath}/${upPdfJson.id}`, { db, actor: student12Actor, env: TEST_ENV, openDrive });
+  const pdfDl = await business(new Request(`https://mc.test${filesPath}/${upPdfJson.id}`), `${filesPath}/${upPdfJson.id}`, { db, actor: student12Actor, env: TEST_ENV, openDrive });
   assert.equal(pdfDl.status, 200);
   assert.deepEqual(new Uint8Array(await pdfDl.arrayBuffer()), pdfBytes);
 
   assert.equal(mock.objects.get(vidDbRecord.drive_file_id).shared, false);
   await assert.rejects(
-    business(new Request(`https://example.test${filesPath}/${vidDbRecord.id}/preview`), `${filesPath}/${vidDbRecord.id}/preview`, { db, actor: student12Actor, env: TEST_ENV, openDrive }),
+    business(new Request(`https://mc.test${filesPath}/${vidDbRecord.id}/preview`), `${filesPath}/${vidDbRecord.id}/preview`, { db, actor: student12Actor, env: TEST_ENV, openDrive }),
     (err) => err.status === 404
   );
   const vidStream = await business(
-    new Request(`https://example.test${filesPath}/${vidDbRecord.id}/stream?ext=1`),
+    new Request(`https://mc.test${filesPath}/${vidDbRecord.id}/stream?ext=1`),
     `${filesPath}/${vidDbRecord.id}/stream`,
     { db, actor: student12Actor, env: TEST_ENV, openDrive }
   );
   assert.equal(vidStream.status, 200);
-  assert.match((await vidStream.json()).url, /^https:\/\/(?:api\.example\.com|example\.test)\/api\/video-media\/stream\.mp4\?ticket=v1\./);
+  assert.match((await vidStream.json()).url, /^https:\/\/api\.example\.com\/api\/video-media\/stream\.mp4\?ticket=v1\./);
 
   const delRes = await business(
-    new Request(`https://example.test${endpoint}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'delete_file', fileId: vidDbRecord.id }) }),
+    new Request(`https://mc.test${endpoint}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'delete_file', fileId: vidDbRecord.id }) }),
     endpoint,
     { db, actor: adminActor, env: TEST_ENV, openDrive }
   );
@@ -806,7 +806,7 @@ test('Legacy Drive exam lazily creates File đề / Video chữa / File tài li�
   };
 
   const endpoint = `/api/practice/exams/${examId}/solutions`;
-  const firstGet = await business(new Request(`https://example.test${endpoint}`), endpoint, { db, actor: student12Actor, env: TEST_ENV, openDrive });
+  const firstGet = await business(new Request(`https://mc.test${endpoint}`), endpoint, { db, actor: student12Actor, env: TEST_ENV, openDrive });
   assert.equal(firstGet.status, 200);
   const firstBody = await firstGet.json();
   assert.equal(firstBody.solution.examFiles.length, 2);
@@ -832,14 +832,14 @@ test('Legacy Drive exam lazily creates File đề / Video chữa / File tài li�
   assert.equal(savedExamMeta.sourceFiles.length, 2);
 
   const prevListCalls = listCalls;
-  const secondGet = await business(new Request(`https://example.test${endpoint}`), endpoint, { db, actor: student12Actor, env: TEST_ENV, openDrive });
+  const secondGet = await business(new Request(`https://mc.test${endpoint}`), endpoint, { db, actor: student12Actor, env: TEST_ENV, openDrive });
   assert.equal(secondGet.status, 200);
   assert.equal(listCalls, prevListCalls);
   assert.equal((await secondGet.json()).solution.examFiles.length, 2);
 
   // Both relocated files download cleanly via /solutions/source/:driveFileId
   const dlDocx = await business(
-    new Request(`https://example.test${endpoint}/source/drv_loose_docx`),
+    new Request(`https://mc.test${endpoint}/source/drv_loose_docx`),
     `${endpoint}/source/drv_loose_docx`,
     { db, actor: student12Actor, env: TEST_ENV, openDrive }
   );
@@ -847,7 +847,7 @@ test('Legacy Drive exam lazily creates File đề / Video chữa / File tài li�
   assert.deepEqual(new Uint8Array(await dlDocx.arrayBuffer()), docxBytes);
 
   const dlPdf = await business(
-    new Request(`https://example.test${endpoint}/source/drv_loose_pdf`),
+    new Request(`https://mc.test${endpoint}/source/drv_loose_pdf`),
     `${endpoint}/source/drv_loose_pdf`,
     { db, actor: student12Actor, env: TEST_ENV, openDrive }
   );
@@ -904,7 +904,7 @@ test('Practice solution videos upload to YouTube, serve YouTube embed URL via /s
   };
   const filesPath = `/api/practice/exams/${examId}/solutions/files`;
   const startRes = await business(
-    new Request(`https://example.test${filesPath}`, {
+    new Request(`https://mc.test${filesPath}`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
@@ -928,7 +928,7 @@ test('Practice solution videos upload to YouTube, serve YouTube embed URL via /s
   const chunkPath = `${filesPath}/${startJson.id}/chunks`;
   const c1 = await (
     await business(
-      new Request(`https://example.test${chunkPath}?offset=0&uploadToken=${encodeURIComponent(startJson.uploadToken)}`, {
+      new Request(`https://mc.test${chunkPath}?offset=0&uploadToken=${encodeURIComponent(startJson.uploadToken)}`, {
         method: 'POST',
         headers: { 'content-type': 'application/octet-stream' },
         body: new Uint8Array(8 * 1024 * 1024)
@@ -941,7 +941,7 @@ test('Practice solution videos upload to YouTube, serve YouTube embed URL via /s
 
   const c2 = await (
     await business(
-      new Request(`https://example.test${chunkPath}?offset=${8 * 1024 * 1024}&uploadToken=${encodeURIComponent(startJson.uploadToken)}`, {
+      new Request(`https://mc.test${chunkPath}?offset=${8 * 1024 * 1024}&uploadToken=${encodeURIComponent(startJson.uploadToken)}`, {
         method: 'POST',
         headers: { 'content-type': 'application/octet-stream' },
         body: new Uint8Array(2 * 1024 * 1024)
@@ -955,7 +955,7 @@ test('Practice solution videos upload to YouTube, serve YouTube embed URL via /s
   assert.equal(db.tables.mc_practice_solution_files[0].drive_file_id, 'yt__dQw4w9WgXcQ');
 
   const streamRes = await business(
-    new Request(`https://example.test${filesPath}/${startJson.id}/stream`),
+    new Request(`https://mc.test${filesPath}/${startJson.id}/stream`),
     `${filesPath}/${startJson.id}/stream`,
     { db, actor: student12Actor, env: ytEnv, openDrive }
   );
@@ -966,7 +966,7 @@ test('Practice solution videos upload to YouTube, serve YouTube embed URL via /s
   assert.match(streamJson.url, /^https:\/\/www\.youtube-nocookie\.com\/embed\/dQw4w9WgXcQ/);
 
   const delRes = await business(
-    new Request(`https://example.test/api/practice/exams/${examId}/solutions`, {
+    new Request(`https://mc.test/api/practice/exams/${examId}/solutions`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ action: 'delete_file', fileId: startJson.id })

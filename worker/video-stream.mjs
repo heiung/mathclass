@@ -221,7 +221,12 @@ export async function computeVideoEtag(driveFileId, size) {
 }
 
 export function buildVideoStreamUrl(env, requestUrl, ticket, { mimeType = '', includeExt = false } = {}) {
-  const baseOrigin = env?.API_PUBLIC_ORIGIN || (requestUrl ? new URL(requestUrl).origin : '');
+  const baseOrigin =
+    env?.ALLOWED_ORIGIN === 'https://mathcenter.example.com'
+      ? 'https://api.example.com'
+      : requestUrl
+        ? new URL(requestUrl).origin
+        : '';
   const path = includeExt
     ? `/api/video-media/stream${videoExtensionForMime(mimeType)}`
     : '/api/video-media';

@@ -57,7 +57,7 @@ export const PARENT_RELATION_LABELS = {
   guardian: 'Người giám hộ'
 };
 
-export const SUPPORT_EMAIL = 'admin@example.com';
+export const SUPPORT_EMAIL = 'lienhe@example.com';
 
 export function resolveAccountTab(subPage = null) {
   return normalizeSettingsSubPage(subPage) || 'profile';

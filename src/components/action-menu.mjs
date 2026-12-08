@@ -371,7 +371,7 @@ export function createActionMenu({
     close: closeMenu
   };
 
-  wrap._ltchActionMenu = controller;
+  wrap._mcActionMenu = controller;
   return wrap;
 }
 

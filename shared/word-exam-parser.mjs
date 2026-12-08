@@ -1,8 +1,9 @@
 // Copyright (c) 2026 HeiuNG. All Rights Reserved.
-// Bộ phân tích file Word (.docx) theo mẫu dòng lệnh [...] của Trung tâm bồi dưỡng Toán
+// Bộ phân tích file Word (.docx) theo mẫu dòng lệnh [...] của Trung tâm bồi dưỡng Toán (MC)
 // Dùng chung trên cả Trình duyệt (Client) và Máy chủ (Node.js / Cloudflare Worker)
 
 import { checkExamStructure, HSA_ALL_PART3_SUBJECTS } from '../worker/questions.mjs';
+import { classifyHsaPdfFileName, isPdfFileName } from './hsa-pdf-exam-parser.mjs';
 
 const MAX_DOCX_BYTES = 20 * 1024 * 1024; // 20 MB
 const MAX_UNZIPPED_BYTES = 100 * 1024 * 1024; // 100 MB
@@ -674,12 +675,12 @@ function parseNormalExamBlocks(blocks, { meta, options, errors, warnings }) {
 
   const detectSubjectFromHeader = (asciiUpper) => {
     const patterns = [
-      { re: /\b(?:MON|CHU\s*DE|LINH\s*VUC)\s*[:.-]?\s*(VAT\s*LI|VAT\s*LY|PHYSICS)\b|^VAT\s*L[IY]$/i, subj: 'physics' },
-      { re: /\b(?:MON|CHU\s*DE|LINH\s*VUC)\s*[:.-]?\s*(HOA\s*HOC|CHEMISTRY)\b|^HOA\s*HOC$/i, subj: 'chemistry' },
-      { re: /\b(?:MON|CHU\s*DE|LINH\s*VUC)\s*[:.-]?\s*(SINH\s*HOC|BIOLOGY)\b|^SINH\s*HOC$/i, subj: 'biology' },
-      { re: /\b(?:MON|CHU\s*DE|LINH\s*VUC)\s*[:.-]?\s*(LICH\s*SU|HISTORY)\b|^LICH\s*SU$/i, subj: 'history' },
-      { re: /\b(?:MON|CHU\s*DE|LINH\s*VUC)\s*[:.-]?\s*(DIA\s*LI|DIA\s*LY|GEOGRAPHY)\b|^DIA\s*L[IY]$/i, subj: 'geography' },
-      { re: /\b(?:MON|CHU\s*DE|LINH\s*VUC)\s*[:.-]?\s*(TIENG\s*ANH|ENGLISH)\b|^TIENG\s*ANH$/i, subj: 'english' }
+      { re: /\b(?:MON|CHU\s*DE(?:\s*\d+)?|LINH\s*VUC|KHOA\s*HOC)[^A-Z0-9]{0,8}(?:KHOA\s*HOC[^A-Z0-9]{0,8})?(VAT\s*LI|VAT\s*LY|PHYSICS)\b|^VAT\s*L[IY]$/i, subj: 'physics' },
+      { re: /\b(?:MON|CHU\s*DE(?:\s*\d+)?|LINH\s*VUC|KHOA\s*HOC)[^A-Z0-9]{0,8}(?:KHOA\s*HOC[^A-Z0-9]{0,8})?(HOA\s*HOC|CHEMISTRY)\b|^HOA\s*HOC$/i, subj: 'chemistry' },
+      { re: /\b(?:MON|CHU\s*DE(?:\s*\d+)?|LINH\s*VUC|KHOA\s*HOC)[^A-Z0-9]{0,8}(?:KHOA\s*HOC[^A-Z0-9]{0,8})?(SINH\s*HOC|BIOLOGY)\b|^SINH\s*HOC$/i, subj: 'biology' },
+      { re: /\b(?:MON|CHU\s*DE(?:\s*\d+)?|LINH\s*VUC|KHOA\s*HOC)[^A-Z0-9]{0,8}(?:KHOA\s*HOC[^A-Z0-9]{0,8})?(LICH\s*SU|HISTORY)\b|^LICH\s*SU$/i, subj: 'history' },
+      { re: /\b(?:MON|CHU\s*DE(?:\s*\d+)?|LINH\s*VUC|KHOA\s*HOC)[^A-Z0-9]{0,8}(?:KHOA\s*HOC[^A-Z0-9]{0,8})?(DIA\s*LI|DIA\s*LY|GEOGRAPHY)\b|^DIA\s*L[IY]$/i, subj: 'geography' },
+      { re: /\b(?:MON|CHU\s*DE(?:\s*\d+)?|LINH\s*VUC|TU\s*CHON|PHAN\s*3B)[^A-Z0-9]{0,8}(?:TU\s*CHON[^A-Z0-9]{0,8})?(TIENG\s*ANH|ENGLISH)\b|^TIENG\s*ANH$/i, subj: 'english' }
     ];
     for (const p of patterns) {
       if (p.re.test(asciiUpper)) return p.subj;
@@ -776,10 +777,14 @@ function parseNormalExamBlocks(blocks, { meta, options, errors, warnings }) {
       ? Math.max(...existingSlots.map((m) => Number(m[1]))) + 1
       : 1;
 
+    const isHsaMode = (meta.examType || options.expectedExamType) === 'hsa';
+    const hasMcqOptions = Object.keys(currentQuestion.options || {}).length >= 2;
     if (
-      /_{3,}|\.\.\.\.\.+|…{2,}|\(\s*_{2,}\s*\)|\[\s*_{2,}\s*\]/.test(joinedPrompt) ||
-      currentQuestion.hasDragHint ||
-      currentQuestion.hasFillHint
+      !isHsaMode &&
+      !hasMcqOptions &&
+      (/_{3,}|\.\.\.\.\.+|…{2,}|\(\s*_{2,}\s*\)|\[\s*_{2,}\s*\]/.test(joinedPrompt) ||
+        currentQuestion.hasDragHint ||
+        currentQuestion.hasFillHint)
     ) {
       joinedPrompt = joinedPrompt.replace(
         /\(\s*(\d{1,2})\s*\)\s*_{2,}|\[\s*(\d{1,2})\s*\]\s*_{2,}|\(\s*_{2,}\s*\)|\[\s*_{2,}\s*\]|_{3,}/g,
@@ -953,15 +958,15 @@ function parseNormalExamBlocks(blocks, { meta, options, errors, warnings }) {
       }
     }
 
-    // 2. Nhận diện Phần thi (PHẦN I / PHẦN 1 / Phần thi thứ nhất...)
-    const secRomanOrNumMatch = /^(?:PHAN(?:\s+THI)?)\s*(?:THU\s*)?(I{1,3}|[123]|MOT|NHAT|HAI|BA)\b/i.exec(asciiUpper);
+    // 2. Nhận diện Phần thi (PHẦN I / PHẦN 1 / PHẦN 3A / PHẦN 3B / Phần thi thứ nhất...)
+    const secRomanOrNumMatch = /^(?:PHAN(?:\s+THI)?)\s*(?:THU\s*)?(I{1,3}|[123][AB]?|MOT|NHAT|HAI|BA)\b/i.exec(asciiUpper);
     if (secRomanOrNumMatch) {
       pushCurrentQuestion();
       const tok = secRomanOrNumMatch[1].toUpperCase();
       if (tok === 'I' || tok === '1' || tok === 'MOT' || tok === 'NHAT') currentSection = 'part_1';
       else if (tok === 'II' || tok === '2' || tok === 'HAI') currentSection = 'part_2';
-      else if (tok === 'III' || tok === '3' || tok === 'BA') currentSection = 'part_3';
-      currentSubject = detectSubjectFromHeader(asciiUpper) || '';
+      else if (tok === 'III' || tok === '3' || tok === '3A' || tok === '3B' || tok === 'BA') currentSection = 'part_3';
+      currentSubject = detectSubjectFromHeader(asciiUpper) || (tok === '3B' ? 'english' : '');
       currentPassage = null;
       activeField = null;
       continue;
@@ -1093,19 +1098,22 @@ function parseNormalExamBlocks(blocks, { meta, options, errors, warnings }) {
       }
       if (currentPassage) currentPassage.questionCount++;
 
-      // Bóc tiền tố "Câu X (TH):" khỏi richText để không lặp nhãn
+      // Bóc tiền tố "Câu X (TH):" và nhãn "Điền đáp án" (nếu có) khỏi richText để không lặp nhãn
+      const hasInlineFillBadge = /^(?:<(?:strong|b|em|i|u)>)*\s*(?:C[aâ]u(?:\s+h[oỏ]i)?|Question|B[aà]i)\s*\d{1,3}\s*(?:\([^)]{1,20}\))?\s*[:.)-]?\s*(?:<\/(?:strong|b|em|i|u)>)*\s*Đ[iì]ền\s*đáp\s*án\b/i.test(rich);
       const richPromptRem = rich
         .replace(
           /^(?:<(?:strong|b|em|i|u)>)*\s*(?:C[aâ]u(?:\s+h[oỏ]i)?|Question|B[aà]i)\s*\d{1,3}\s*(?:\([^)]{1,20}\))?\s*[:.)-]?\s*(?:<\/(?:strong|b|em|i|u)>)*\s*/i,
           ''
         )
+        .replace(/^(?:<(?:strong|b|em|i|u)>)*\s*Điền\s+đáp\s+án\s*(?:<\/(?:strong|b|em|i|u)>)*\s*/i, '')
         .replace(/^\[[A-Z0-9\s_-]{2,25}\]\s*/i, '') // Bỏ tag nguồn kiểu [EMPIRE TEAM] ở đầu câu nếu có
         .trim();
 
       const normRemAscii = stripDiacritics(richPromptRem).toUpperCase();
+      const isHsaQuestion = (meta.examType || options.expectedExamType) === 'hsa';
       const hasMultipleHint = /\b(?:CHON\s+(?:CAC|NHUNG|HAI|BA|2|3)\s+(?:DAP\s+AN|PHUONG\s+AN|NHAN\s+DINH|PHAT\s+BIEU)|NHUNG\s+(?:PHAT\s+BIEU|KHANG\s+DINH|NHAN\s+DINH)\s+NAO\s+SAU\s+DAY\s+(?:LA\s+)?DUNG)/i.test(normRemAscii);
       const hasDragHint = /\b(?:KEO\s+(?:O|THA|CAC\s+O|BIEU\s+THUC)|THA\s+VAO\s+VI\s+TRI)\b/i.test(normRemAscii);
-      const hasFillHint = /\b(?:DIEN\s+(?:TU|CUM\s+TU|SO|DAP\s+AN|VAO\s+CHO\s+TRONG))\b/i.test(normRemAscii);
+      const hasFillHint = !isHsaQuestion && /\b(?:DIEN\s+(?:TU|CUM\s+TU|SO|DAP\s+AN|VAO\s+CHO\s+TRONG))\b/i.test(normRemAscii);
 
       currentQuestion = {
         origQNum,
@@ -1120,7 +1128,7 @@ function parseNormalExamBlocks(blocks, { meta, options, errors, warnings }) {
         markedOptions: new Set(),
         statements: [],
         cards: [],
-        explicitType: hasMultipleHint ? 'NHIEU DAP AN' : '',
+        explicitType: hasInlineFillBadge ? 'TRA LOI NGAN' : (hasMultipleHint ? 'NHIEU DAP AN' : ''),
         hasDragHint,
         hasFillHint,
         answerRaw: '',
@@ -1164,7 +1172,7 @@ function parseNormalExamBlocks(blocks, { meta, options, errors, warnings }) {
     if (ansLineMatch) {
       const rawVal = stripHtmlTags(plain)
         .replace(/^[^:.-]+[:.-]\s*/, '')
-        .replace(/^[_\s-]+$/, '')
+        .replace(/^[._…\s-]+$/, '')
         .trim();
 
       if (rawVal) {
@@ -1249,8 +1257,9 @@ function parseNormalExamBlocks(blocks, { meta, options, errors, warnings }) {
         continue;
       }
 
-      // Nhận diện mệnh đề Đúng/Sai: "a) ...", "b) ...", "c. ...", "d) ..."
-      const stmtMatch = /^([a-e])\s*[.)]\s+([\s\S]+)$/.exec(plain);
+      // Nhận diện mệnh đề Đúng/Sai: "a) ...", "b) ...", "c. ...", "d) ..." (không áp dụng cho HSA vì HSA không có câu Đúng/Sai và Tiếng Anh có dạng sắp xếp hội thoại a..e)
+      const isHsaExam = (meta.examType || options.expectedExamType) === 'hsa';
+      const stmtMatch = !isHsaExam ? /^([a-e])\s*[.)]\s+([\s\S]+)$/.exec(plain) : null;
       if (stmtMatch) {
         const stmtLetterIdx = stmtMatch[1].toLowerCase().charCodeAt(0) - 97;
         // Trong đề TSA có thể lặp lại khối a) ... b) ... dưới chữ "Đáp án" kèm ký hiệu radio  
@@ -1760,18 +1769,23 @@ export async function parseWordExamFiles(files, options = {}) {
 }
 
 export function extractBulkExamNumber(fileName) {
-  const ascii = stripDiacritics(String(fileName || '').normalize('NFC'));
-  const m = /(?:^|[^A-Za-z0-9])(?:de|ma\s*de)[\s._-]*(?:thi[\s._-]*)?(?:tham[\s._-]*khao[\s._-]*)?(?:hsa|tsa|thptqg)?[\s._-]*0*(\d{1,3})(?!\d)/i.exec(ascii);
+  const ascii = stripDiacritics(String(fileName || '').normalize('NFC'))
+    .replace(/[_–—-]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const m = /(?:^|[^A-Za-z0-9])(?:bo\s*de|ma\s*de|de)(?:[\s._-]*(?:thi|tham\s*khao|hsa|tsa|thptqg|hoan\s*chinh|tong\s*hop|full|so))*[\s._-]*0*(\d{1,3})(?!\d)/i.exec(ascii);
   return m ? Number(m[1]) : null;
 }
 
-export function groupBulkExamSourceFiles(files) {
+export function groupBulkExamSourceFiles(files, { allowPdf = true } = {}) {
   const rawFiles = Array.from(files || []).filter((file) => {
     const name = String(file?.name || '').normalize('NFC');
     return Boolean(name && !name.startsWith('~$'));
   });
   const validDocx = rawFiles.filter((file) => /\.docx$/i.test(String(file?.name || '').normalize('NFC')));
-  const ignoredCount = rawFiles.length - validDocx.length;
+  const validPdfs = rawFiles.filter((file) => isPdfFileName(String(file?.name || '').normalize('NFC')));
+  const usePdfPairs = allowPdf && validDocx.length === 0 && validPdfs.length > 0;
+  const ignoredCount = usePdfPairs ? rawFiles.length - validPdfs.length : rawFiles.length - validDocx.length;
 
   const parentFolderOf = (file) => {
     const rel = String(file?.webkitRelativePath || '');
@@ -1779,18 +1793,80 @@ export function groupBulkExamSourceFiles(files) {
     return segments.length >= 2 ? segments[segments.length - 2].normalize('NFC') : null;
   };
 
-  const groups = validDocx.map((docx, idx) => {
-    const normName = String(docx.name || '').normalize('NFC');
-    const folder = parentFolderOf(docx);
-    const num = extractBulkExamNumber(normName) ?? extractBulkExamNumber(folder);
-    return {
-      groupKey: normName,
-      folderHint: folder || '',
-      orderNum: num ?? (10_000 + idx),
-      docxFiles: [docx],
-      pdfFiles: []
-    };
-  });
+  if (!usePdfPairs) {
+    const groups = validDocx.map((docx, idx) => {
+      const normName = String(docx.name || '').normalize('NFC');
+      const folder = parentFolderOf(docx);
+      const num = extractBulkExamNumber(normName) ?? extractBulkExamNumber(folder);
+      return {
+        kind: 'docx',
+        groupKey: normName,
+        folderHint: folder || '',
+        orderNum: num ?? (10_000 + idx),
+        docxFiles: [docx],
+        pdfFiles: []
+      };
+    });
+
+    groups.sort((a, b) => {
+      const numA = a.orderNum ?? Number.MAX_SAFE_INTEGER;
+      const numB = b.orderNum ?? Number.MAX_SAFE_INTEGER;
+      if (numA !== numB) return numA - numB;
+      return String(a.groupKey || '').localeCompare(String(b.groupKey || ''), 'vi');
+    });
+
+    return { groups, unmatchedPdfs: [], ignoredCount };
+  }
+
+  // Tự động ghép cặp các tệp PDF (Đề X + Hướng dẫn giải Đề X) theo số đề và chuỗi bộ đề
+  const groups = [];
+  const pdfPairMap = new Map();
+  const unmatchedPdfs = [];
+  for (let idx = 0; idx < validPdfs.length; idx++) {
+    const pdf = validPdfs[idx];
+    const normName = String(pdf.name || '').normalize('NFC');
+    const folder = parentFolderOf(pdf);
+    const info = classifyHsaPdfFileName(normName);
+    const num = info.examNum ?? extractBulkExamNumber(normName) ?? extractBulkExamNumber(folder);
+    const pairKey =
+      info.role === 'combined'
+        ? `pdf:combined:${num ?? idx}:${normName}`
+        : num != null
+          ? `pdf:${info.seriesKey}:${num}`
+          : `pdf:single:${idx}:${normName}`;
+    if (!pdfPairMap.has(pairKey)) {
+      pdfPairMap.set(pairKey, {
+        kind: 'pdf',
+        groupKey: normName,
+        folderHint: folder || '',
+        orderNum: num ?? (20_000 + idx),
+        examPdf: null,
+        solutionPdf: null,
+        docxFiles: [],
+        pdfFiles: []
+      });
+    }
+    const bucket = pdfPairMap.get(pairKey);
+    if (info.role === 'solution') {
+      if (!bucket.solutionPdf) bucket.solutionPdf = pdf;
+      else unmatchedPdfs.push(pdf);
+    } else {
+      if (!bucket.examPdf) {
+        bucket.examPdf = pdf;
+        bucket.groupKey = normName;
+      } else {
+        unmatchedPdfs.push(pdf);
+      }
+    }
+  }
+
+  for (const bucket of pdfPairMap.values()) {
+    const pair = [];
+    if (bucket.examPdf) pair.push(bucket.examPdf);
+    if (bucket.solutionPdf) pair.push(bucket.solutionPdf);
+    bucket.pdfFiles = pair;
+    groups.push(bucket);
+  }
 
   groups.sort((a, b) => {
     const numA = a.orderNum ?? Number.MAX_SAFE_INTEGER;
@@ -1799,5 +1875,5 @@ export function groupBulkExamSourceFiles(files) {
     return String(a.groupKey || '').localeCompare(String(b.groupKey || ''), 'vi');
   });
 
-  return { groups, unmatchedPdfs: [], ignoredCount };
+  return { groups, unmatchedPdfs, ignoredCount };
 }

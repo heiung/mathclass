@@ -530,7 +530,7 @@ export function describeAssignmentUrgency(assignment = {}, now = Date.now()) {
     return {
       tone: 'upcoming',
       badgeText: 'Sắp mở',
-      detailText: 'Chưa đến giờ mở nộp bài',
+      detailText: 'Chưa đến giờ mở bài tập',
       isUrgent: false
     };
   }
@@ -539,7 +539,7 @@ export function describeAssignmentUrgency(assignment = {}, now = Date.now()) {
     return {
       tone: 'open',
       badgeText: 'Đang mở',
-      detailText: 'Đang mở nộp bài',
+      detailText: 'Đang trong thời gian làm bài',
       isUrgent: false
     };
   }
@@ -549,7 +549,7 @@ export function describeAssignmentUrgency(assignment = {}, now = Date.now()) {
     return {
       tone: 'urgent',
       badgeText: 'Đã hết hạn',
-      detailText: 'Vừa kết thúc thời gian nộp',
+      detailText: 'Đã qua hạn hoàn thành',
       isUrgent: true
     };
   }

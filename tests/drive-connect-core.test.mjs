@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createAuthorization,exchangeCode,validState,validateClient,driveScope,redirectUri,officialEmail} from '../scripts/drive-connect-core.mjs';
-const clientId='123456789012-example123.apps.googleusercontent.com',clientSecret='fake-secret';
+const clientId='000000000000-example123.apps.googleusercontent.com',clientSecret='fake-secret';
 test('Drive setup requests the narrow per-file scope with state, PKCE and the official account hint',()=>{
  const flow=createAuthorization({clientId}),url=new URL(flow.url);
  assert.equal(url.origin,'https://accounts.google.com');assert.equal(url.searchParams.get('scope'),driveScope);
@@ -9,7 +9,7 @@ test('Drive setup requests the narrow per-file scope with state, PKCE and the of
  assert.equal(url.searchParams.get('code_challenge_method'),'S256');assert.ok(validState(flow.state,flow.state));assert.equal(validState(flow.state,'x'.repeat(43)),false);
  assert.deepEqual(validateClient({client_id:clientId,client_secret:clientSecret,redirect_uris:[redirectUri]}),{clientId,clientSecret});
  assert.throws(()=>validateClient({client_id:clientId,client_secret:clientSecret,redirect_uris:['https://evil.example']}));
- assert.throws(()=>validateClient({client_id:'invalid-client-id',client_secret:clientSecret,redirect_uris:[redirectUri]}));
+ assert.throws(()=>validateClient({client_id:'999-example123.apps.googleusercontent.com',client_secret:clientSecret,redirect_uris:[redirectUri]}));
 });
 test('Drive setup exchanges a code only with Google and rejects a broader scope or missing refresh token',async()=>{
  let call;const opts={clientId,clientSecret,code:'fake-code',verifier:'fake-verifier'};

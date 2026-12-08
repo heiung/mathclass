@@ -10,7 +10,7 @@ test('buildInfoGridRows packs short items into 3-col/2-col rows and isolates lon
   // 3 short items -> single 3-col row
   const threeShort = buildInfoGridRows([
     { label: 'Lớp học', value: 'Lớp 12A1' },
-    { label: 'Người đăng', value: 'GV. Nguyễn Minh Anh' },
+    { label: 'Người đăng', value: 'Giáo viên phụ trách' },
     { label: 'Thời điểm đăng', value: '20:15 23/11/2026' }
   ]);
   assert.equal(threeShort.length, 1);
@@ -105,7 +105,7 @@ test('all 11 automated email templates render valid HTML within gateway limits u
       class_id: 'class-12a1',
       notice_title: 'Thông báo lịch học bù tuần này',
       notice_body: '[[mc-notice:cat=schedule|pin=1]]\nLớp học bù vào Thứ 7 lúc 19:00.',
-      sender_name: 'GV. Nguyễn Minh Anh',
+      sender_name: 'Giáo viên phụ trách',
       posted_at: '20:15 23/11/2026',
       attachments: [{ name: 'De_cuong_on_tap.pdf', type: 'application/pdf' }]
     }, true],
@@ -118,7 +118,7 @@ test('all 11 automated email templates render valid HTML within gateway limits u
       session_label: 'Buổi 5: Khảo sát sự biến thiên và cực trị hàm số',
       assignment_title: 'BTVN Buổi 5: Cực trị hàm bậc ba & hàm phân thức',
       clean_instructions: 'Làm đầy đủ câu 1 đến câu 20.',
-      sender_name: 'GV. Nguyễn Minh Anh',
+      sender_name: 'Giáo viên phụ trách',
       posted_at: '20:15 23/11/2026',
       attachments: [{ name: 'Phieu_BTVN_Buoi_5.pdf' }]
     }, true],
@@ -132,7 +132,7 @@ test('all 11 automated email templates render valid HTML within gateway limits u
       assignment_title: 'BTVN Buổi 5: Cực trị hàm bậc ba & hàm phân thức',
       review_status: 'complete',
       review_note: 'Làm bài sạch sẽ, trình bày rõ ràng.',
-      reviewer_name: 'GV. Nguyễn Minh Anh',
+      reviewer_name: 'Giáo viên phụ trách',
       reviewed_at: '21:00 23/11/2026'
     }, true]
   ];

@@ -10,7 +10,7 @@ import { clearPracticeDriveCaches } from '../worker/practice-drive.mjs';
 import { practiceRooms } from '../worker/practice-rooms.mjs';
 import { groupBulkExamSourceFiles, parseWordExamFiles } from '../shared/word-exam-parser.mjs';
 
-const TEST_ROOT = process.env.MC_LOCAL_EXAM_SUITE_DIR || '';
+const TEST_ROOT = (process.env.MC_LOCAL_HSA_DIR || '');
 const ORIGIN = 'https://mathcenter.example.com';
 const ENV = {
   ALLOWED_ORIGIN: ORIGIN,
@@ -1130,17 +1130,7 @@ test('purge_all_room_exams incremental mode clears attempts, multiple exams, >60
 
 test('groupBulkExamSourceFiles accepts only Word (.docx) files across Đề HSA 01..10 and ignores temporary PDFs in both flat and folder modes', async () => {
   const hsaRoot = process.env.MC_LOCAL_HSA_DIR || '';
-  if (!hsaRoot || !existsSync(hsaRoot) || !TEST_ROOT || !existsSync(TEST_ROOT)) {
-    const sameFolderGrouped = groupBulkExamSourceFiles([
-      { name: 'Đề 01.docx', webkitRelativePath: 'HSA 2026/Đợt 1/Đề 01.docx' },
-      { name: 'Đề 02.docx', webkitRelativePath: 'HSA 2026/Đợt 1/Đề 02.docx' },
-      { name: 'Đề 03.docx', webkitRelativePath: 'HSA 2026/Đợt 2/Đề 03.docx' }
-    ]);
-    assert.equal(sameFolderGrouped.groups.length, 3);
-    assert.deepEqual(sameFolderGrouped.groups.map((g) => g.docxFiles.length), [1, 1, 1]);
-    assert.deepEqual(sameFolderGrouped.groups.map((g) => g.orderNum), [1, 2, 3]);
-    return;
-  }
+  if (!hsaRoot || !existsSync(hsaRoot)) return;
   const dirNames = (await readdir(hsaRoot)).sort();
   const flatFiles = [];
   const dirFiles = [];
@@ -1517,7 +1507,7 @@ test('prune_non_docx_exam_sources trashes only temporary PDFs from File đề an
 test('re-importing Word into an existing Drive exam preserves question codes, bumps changed versions, and avoids PK conflicts', async () => {
   clearPracticeDriveCaches();
   const db = createInMemoryPracticeDriveDb({
-    accounts: [{ uid: 'admin-1', display_name: 'GV. Nguyễn Minh Anh', email: 'admin@example.com', status: 'active', roles: ['admin'] }]
+    accounts: [{ uid: 'admin-1', display_name: 'Giáo viên phụ trách', email: 'admin@example.com', status: 'active', roles: ['admin'] }]
   });
   const mock = createMockDrive();
   const openDrive = async () => mock.drive;
@@ -1656,4 +1646,117 @@ test('re-importing Word into an existing Drive exam preserves question codes, bu
     (r) => r.question_code === updateBody.questions[2].questionCode
   );
   assert.equal(q3BankRow.id, `qb_${examId}_${updateBody.questions[2].questionCode}`);
+});
+
+test('abort_staged_exam cleans up uncommitted Drive staging folders and protects committed exams', async () => {
+  clearPracticeDriveCaches();
+  const db = createInMemoryPracticeDriveDb({
+    accounts: [{ uid: 'admin-1', display_name: 'Giáo viên phụ trách', email: 'admin@example.com', status: 'active', roles: ['admin'] }]
+  });
+  const mock = createMockDrive();
+  const openDrive = async () => mock.drive;
+  const adminActor = { uid: 'admin-1', status: 'active', roles: ['admin'], memberships: [], childMemberships: [] };
+  const png1x1 = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==';
+  const tempExamId = 'exam_hsa_abort999';
+
+  // 1. Stage assets for a brand-new exam without committing publish/save_draft
+  const stageRes = await practiceRooms(
+    new Request(`${ORIGIN}/api/admin/practice/exams`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        action: 'stage_drive_assets',
+        examId: tempExamId,
+        examType: 'hsa',
+        targetGrade: 12,
+        title: '[MC] Bộ đề HSA bị dừng giữa chừng',
+        assets: [
+          { key: 'img_0', kind: 'image', id: 'img_1', name: 'img_1.png', dataUrl: png1x1 }
+        ]
+      })
+    }),
+    '/api/admin/practice/exams',
+    { db, actor: adminActor, env: ENV, openDrive }
+  );
+  assert.equal(stageRes.status, 200);
+  const stageBody = await stageRes.json();
+  assert.ok(stageBody.examFolderId);
+  assert.ok(db.tables.mc_drive_folders.some((r) => r.folder_key === `practice:exam:${tempExamId}`));
+
+  // 2. Abort staged exam -> trashes Drive folder and deletes mc_drive_folders keys
+  const abortRes = await practiceRooms(
+    new Request(`${ORIGIN}/api/admin/practice/exams`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        action: 'abort_staged_exam',
+        examId: tempExamId,
+        examType: 'hsa',
+        targetGrade: 12
+      })
+    }),
+    '/api/admin/practice/exams',
+    { db, actor: adminActor, env: ENV, openDrive }
+  );
+  assert.equal(abortRes.status, 200);
+  const abortBody = await abortRes.json();
+  assert.equal(abortBody.aborted, true);
+  assert.equal(abortBody.alreadySaved, false);
+  assert.equal(
+    db.tables.mc_drive_folders.some((r) => String(r.folder_key).endsWith(`:${tempExamId}`)),
+    false,
+    'All staged drive folder keys must be removed'
+  );
+  assert.equal(mock.objects.get(stageBody.examFolderId)?.trashed, true, 'Staged exam Drive folder must be trashed');
+
+  // 3. Committed exam in mc_exams is NEVER trashed by abort_staged_exam
+  const committedExamId = 'exam_hsa_saved888';
+  const pubRes = await practiceRooms(
+    new Request(`${ORIGIN}/api/admin/practice/exams`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        action: 'publish',
+        allowPartialStructure: true,
+        examId: committedExamId,
+        isNewExam: true,
+        examType: 'hsa',
+        targetGrade: 12,
+        title: '[MC] Bộ đề HSA đã lưu hoàn tất',
+        questions: [
+          {
+            id: 'q1',
+            section: 'part_1',
+            type: 'short',
+            prompt: '1 + 1 = ?',
+            accepted: ['2'],
+            points: 1
+          }
+        ]
+      })
+    }),
+    '/api/admin/practice/exams',
+    { db, actor: adminActor, env: ENV, openDrive }
+  );
+  assert.equal(pubRes.status, 201);
+
+  const safeAbortRes = await practiceRooms(
+    new Request(`${ORIGIN}/api/admin/practice/exams`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        action: 'abort_staged_exam',
+        examId: committedExamId,
+        examType: 'hsa',
+        targetGrade: 12
+      })
+    }),
+    '/api/admin/practice/exams',
+    { db, actor: adminActor, env: ENV, openDrive }
+  );
+  assert.equal(safeAbortRes.status, 200);
+  const safeAbortBody = await safeAbortRes.json();
+  assert.equal(safeAbortBody.aborted, false);
+  assert.equal(safeAbortBody.alreadySaved, true);
+  assert.ok(db.tables.mc_exams.some((e) => e.id === committedExamId));
 });

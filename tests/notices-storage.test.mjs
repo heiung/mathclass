@@ -13,7 +13,7 @@ test('notice publication atomically validates files, snapshots recipients and su
     }
     await pg.exec(`
       insert into public.mc_accounts(uid, display_name, email, status, roles) values
-       ('notice_admin', 'GV. Nguyễn Minh Anh', 'admin@example.invalid', 'active', array['admin']),
+       ('notice_admin', 'Giáo viên phụ trách', 'admin@example.invalid', 'active', array['admin']),
        ('notice_a', 'Học sinh A', 'a@example.invalid', 'active', array['student']),
        ('notice_b', 'Học sinh B', 'b@example.invalid', 'active', array['student']),
        ('notice_duplicate', 'Học sinh trùng', 'A@example.invalid', 'active', array['student']),

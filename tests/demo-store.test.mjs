@@ -101,3 +101,59 @@ test('demoStore initializes dynamic current-year data, supports CRUD, persists t
   const afterResetWs = await store2.request('/api/classes/class-12a1/workspace');
   assert.equal(afterResetWs.data.notices.some(n => n.title === 'Thông báo kiểm tra Demo'), false);
 });
+
+test('demoStore supports personal data export and data rights requests (create, cancel, admin resolve) persisted in storage', async () => {
+  const storage = createMemoryWebStorage();
+  const fixedNow = new Date('2026-12-08T10:00:00Z').getTime();
+  const store = createDemoStore({ storage, now: () => fixedNow });
+
+  // Student signs in and exports personal data JSON
+  store.signInDemo('student');
+  const exp = await store.request('/api/profile/export');
+  assert.equal(exp.ok, true);
+  assert.equal(exp.data.schema, 'mc.personal-data-export.v1');
+  assert.equal(exp.data.system, 'Trung tâm bồi dưỡng Toán');
+  assert.equal(exp.data.account.uid, 'demo-student-1');
+
+  // Student submits a new data rights request (withdraw_consent requires confirmImpact)
+  const badReq = await store.request('/api/profile/data-requests', {
+    method: 'POST',
+    body: { requestType: 'withdraw_consent', details: 'Yêu cầu thử nghiệm rút đồng ý', confirmImpact: false }
+  });
+  assert.equal(badReq.ok, false);
+  assert.equal(badReq.status, 400);
+
+  const okReq = await store.request('/api/profile/data-requests', {
+    method: 'POST',
+    body: { requestType: 'withdraw_consent', details: 'Yêu cầu thử nghiệm rút đồng ý dữ liệu', confirmImpact: true }
+  });
+  assert.equal(okReq.status, 201);
+  const createdId = okReq.data.item.id;
+
+  // Cancel that student request
+  const cancelRes = await store.request('/api/profile/data-requests', {
+    method: 'POST',
+    body: { action: 'cancel', requestId: createdId }
+  });
+  assert.equal(cancelRes.ok, true);
+  assert.equal(cancelRes.data.item.status, 'cancelled');
+
+  // Admin reviews seeded pending request dr_demo0001
+  store.signInDemo('admin');
+  const adminList = await store.request('/api/admin/data-requests');
+  assert.equal(adminList.ok, true);
+  assert.ok(adminList.data.items.some(i => i.id === 'dr_demo0001' && i.status === 'pending'));
+
+  const resolveRes = await store.request('/api/admin/data-requests', {
+    method: 'POST',
+    body: { requestId: 'dr_demo0001', decision: 'approve', adminNote: 'Đã cập nhật SĐT phụ huynh.' }
+  });
+  assert.equal(resolveRes.ok, true);
+  assert.equal(resolveRes.data.item.status, 'approved');
+
+  // Verify persistence across reload
+  const storeReloaded = createDemoStore({ storage, now: () => fixedNow });
+  storeReloaded.signInDemo('admin');
+  const afterReload = await storeReloaded.request('/api/admin/data-requests');
+  assert.equal(afterReload.data.items.find(i => i.id === 'dr_demo0001')?.status, 'approved');
+});

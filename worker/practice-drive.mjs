@@ -6,6 +6,7 @@ import { ensureDriveFolder } from './drive-folders.mjs';
 import { requireAllowedSharing } from './drive-preview.mjs';
 import { createSupabaseRepository } from './supabase-repository.mjs';
 import { matchesIfNoneMatch } from './video-stream.mjs';
+import { readExamPackCacheD1, writeExamPackCacheD1, deleteExamPackCacheD1 } from './d1-practice-store.mjs';
 
 const POOL_FOLDER_NAMES = {
   thptqg: 'THPTQG',
@@ -25,14 +26,18 @@ const MAX_IMAGE_BYTES = 2 * 1024 * 1024;
 const MAX_SOURCE_BYTES = 10 * 1024 * 1024;
 const PRACTICE_TICKET_LIFETIME = 4 * 60 * 60 * 1000;
 const FOLDER_CACHE_TTL_MS = 5 * 60 * 1000;
-const MAX_PACK_CACHE_ENTRIES = 30;
+const MAX_PACK_CACHE_ENTRIES = 80;
 
 const packCache = new Map();
 const folderCache = new Map();
+const inFlightPacks = new Map();
+const inFlightMedia = new Map();
 
 export function clearPracticeDriveCaches() {
   packCache.clear();
   folderCache.clear();
+  inFlightPacks.clear();
+  inFlightMedia.clear();
 }
 
 export function isPracticeDriveConfigured(env, openDrive) {
@@ -915,6 +920,10 @@ export async function savePracticeExamPackToDrive({
 
   const cacheKey = `${drivePackFileId}:${packSha256}`;
   setPackCache(cacheKey, packPayload);
+  const d1 = db?._d1 || null;
+  if (d1) {
+    await writeExamPackCacheD1(d1, drivePackFileId, packSha256, packPayload).catch(() => {});
+  }
   try {
     const edgeCache = typeof caches !== 'undefined' ? caches.default : null;
     if (edgeCache) {
@@ -933,6 +942,7 @@ export async function savePracticeExamPackToDrive({
   const oldPackFileId = previousExam?._examMeta?.drivePackFileId || null;
   if (oldPackFileId && oldPackFileId !== drivePackFileId) {
     packCache.delete(`${oldPackFileId}:${previousExam?._examMeta?.drivePackSha256 || ''}`);
+    if (d1) await deleteExamPackCacheD1(d1, oldPackFileId).catch(() => {});
   }
 
   return {
@@ -954,7 +964,10 @@ export async function savePracticeExamPackToDrive({
   };
 }
 
-export async function loadExamQuestionsFromDrive(exam, { env, openDrive = configuredDrive } = {}) {
+export async function loadExamQuestionsFromDrive(
+  exam,
+  { env, openDrive = configuredDrive, d1 = null, ctx = null } = {}
+) {
   if (!exam || typeof exam !== 'object') return exam;
   const meta = exam._examMeta || {};
   if (meta.storage !== 'drive' || !meta.drivePackFileId) {
@@ -967,48 +980,81 @@ export async function loadExamQuestionsFromDrive(exam, { env, openDrive = config
 
   let pack = packCache.get(cacheKey);
   if (!pack) {
-    try {
-      const edgeCache = typeof caches !== 'undefined' ? caches.default : null;
-      if (edgeCache) {
-        const cachedResp = await edgeCache.match(cacheEdgeUrl(drivePackFileId, expectedSha));
-        if (cachedResp && cachedResp.ok) {
-          const bytes = new Uint8Array(await cachedResp.arrayBuffer());
-          if (!expectedSha || sha256Hex(bytes) === expectedSha) {
-            pack = JSON.parse(new TextDecoder().decode(bytes));
-            setPackCache(cacheKey, pack);
+    const existingFlight = inFlightPacks.get(cacheKey);
+    if (existingFlight) {
+      pack = await existingFlight;
+    } else {
+      const loader = (async () => {
+        let resolved = null;
+        try {
+          const edgeCache = typeof caches !== 'undefined' ? caches.default : null;
+          if (edgeCache) {
+            const cachedResp = await edgeCache.match(cacheEdgeUrl(drivePackFileId, expectedSha));
+            if (cachedResp && cachedResp.ok) {
+              const bytes = new Uint8Array(await cachedResp.arrayBuffer());
+              if (!expectedSha || sha256Hex(bytes) === expectedSha) {
+                resolved = JSON.parse(new TextDecoder().decode(bytes));
+                setPackCache(cacheKey, resolved);
+                return resolved;
+              }
+            }
+          }
+        } catch {}
+
+        if (d1) {
+          const fromD1 = await readExamPackCacheD1(d1, drivePackFileId, expectedSha);
+          if (fromD1) {
+            setPackCache(cacheKey, fromD1);
+            return fromD1;
           }
         }
-      }
-    } catch {}
-  }
 
-  if (!pack) {
-    const drive = await openDrive(env);
-    const response = await drive.download({ id: drivePackFileId });
-    const bytes = new Uint8Array(await response.arrayBuffer());
-    if (expectedSha && sha256Hex(bytes) !== expectedSha) {
-      throw new ApiError(503, 'Dữ liệu đề thi trên Google Drive không khớp chữ ký toàn vẹn.');
+        const drive = await openDrive(env);
+        const response = await drive.download({ id: drivePackFileId });
+        const bytes = new Uint8Array(await response.arrayBuffer());
+        if (expectedSha && sha256Hex(bytes) !== expectedSha) {
+          throw new ApiError(503, 'Dữ liệu đề thi trên Google Drive không khớp chữ ký toàn vẹn.');
+        }
+        const text = new TextDecoder().decode(bytes);
+        try {
+          resolved = JSON.parse(text);
+        } catch {
+          throw new ApiError(503, 'Không thể đọc gói nội dung đề thi từ Google Drive.');
+        }
+        setPackCache(cacheKey, resolved);
+
+        const warmTasks = [];
+        try {
+          const edgeCache = typeof caches !== 'undefined' ? caches.default : null;
+          if (edgeCache) {
+            warmTasks.push(
+              edgeCache.put(
+                cacheEdgeUrl(drivePackFileId, expectedSha),
+                new Response(bytes, {
+                  headers: {
+                    'content-type': 'application/json; charset=utf-8',
+                    'cache-control': 'public, max-age=31536000, immutable'
+                  }
+                })
+              ).catch(() => {})
+            );
+          }
+        } catch {}
+        if (d1) {
+          warmTasks.push(writeExamPackCacheD1(d1, drivePackFileId, expectedSha, text).catch(() => {}));
+        }
+        if (warmTasks.length) {
+          const allWarm = Promise.all(warmTasks);
+          if (typeof ctx?.waitUntil === 'function') ctx.waitUntil(allWarm);
+          else await allWarm;
+        }
+        return resolved;
+      })().finally(() => {
+        if (inFlightPacks.get(cacheKey) === loader) inFlightPacks.delete(cacheKey);
+      });
+      inFlightPacks.set(cacheKey, loader);
+      pack = await loader;
     }
-    try {
-      pack = JSON.parse(new TextDecoder().decode(bytes));
-    } catch {
-      throw new ApiError(503, 'Không thể đọc gói nội dung đề thi từ Google Drive.');
-    }
-    setPackCache(cacheKey, pack);
-    try {
-      const edgeCache = typeof caches !== 'undefined' ? caches.default : null;
-      if (edgeCache) {
-        await edgeCache.put(
-          cacheEdgeUrl(drivePackFileId, expectedSha),
-          new Response(bytes, {
-            headers: {
-              'content-type': 'application/json; charset=utf-8',
-              'cache-control': 'public, max-age=31536000, immutable'
-            }
-          })
-        );
-      }
-    } catch {}
   }
 
   const stubs = Array.isArray(exam.questions) && exam.questions.length ? exam.questions : (pack.questions || []);
@@ -1115,7 +1161,9 @@ export function attachSignedPracticeMediaUrls(questions, { env, requestUrl, acto
   if (!Array.isArray(questions) || !questions.length) return questions;
   if (typeof env?.MAIL_SECRET !== 'string' || env.MAIL_SECRET.length < 32) return questions;
 
-  const baseOrigin = env?.API_PUBLIC_ORIGIN || (requestUrl ? new URL(requestUrl).origin : '');
+  const baseOrigin = env?.ALLOWED_ORIGIN === 'https://mathcenter.example.com'
+    ? 'https://api.example.com'
+    : (requestUrl ? new URL(requestUrl).origin : '');
 
   const signEntry = (m) => {
     if (!m || !m.driveFileId) return m;
@@ -1207,31 +1255,44 @@ export async function practiceMedia(
   } catch {}
 
   try {
-    const upstream = await withDriveAuthRetry(env, openDrive, (drive) =>
-      drive.download({ id: ticket.driveFileId })
-    );
-    const bytes = new Uint8Array(await upstream.arrayBuffer());
-    if (ticket.sha256 && sha256Hex(bytes) !== ticket.sha256) {
-      throw new ApiError(503, 'Hình ảnh trên Drive không khớp mã toàn vẹn.');
+    let bytes;
+    const pendingMedia = inFlightMedia.get(edgeUrl);
+    if (pendingMedia) {
+      bytes = await pendingMedia;
+    } else {
+      const fetchMedia = (async () => {
+        const upstream = await withDriveAuthRetry(env, openDrive, (drive) =>
+          drive.download({ id: ticket.driveFileId })
+        );
+        const downloaded = new Uint8Array(await upstream.arrayBuffer());
+        if (ticket.sha256 && sha256Hex(downloaded) !== ticket.sha256) {
+          throw new ApiError(503, 'Hình ảnh trên Drive không khớp mã toàn vẹn.');
+        }
+        try {
+          if (edgeCache) {
+            const putPromise = edgeCache.put(
+              edgeUrl,
+              new Response(downloaded, {
+                headers: {
+                  'content-type': ticket.mimeType,
+                  'content-length': String(downloaded.byteLength),
+                  'cache-control': 'public, max-age=31536000, immutable'
+                }
+              })
+            );
+            if (typeof ctx?.waitUntil === 'function') ctx.waitUntil(putPromise.catch(() => {}));
+            else await putPromise;
+          }
+        } catch {}
+        return downloaded;
+      })().finally(() => {
+        if (inFlightMedia.get(edgeUrl) === fetchMedia) inFlightMedia.delete(edgeUrl);
+      });
+      inFlightMedia.set(edgeUrl, fetchMedia);
+      bytes = await fetchMedia;
     }
     const headers = new Headers(responseHeaders);
     headers.set('content-length', String(bytes.byteLength));
-    try {
-      if (edgeCache) {
-        const putPromise = edgeCache.put(
-          edgeUrl,
-          new Response(bytes, {
-            headers: {
-              'content-type': ticket.mimeType,
-              'content-length': String(bytes.byteLength),
-              'cache-control': 'public, max-age=31536000, immutable'
-            }
-          })
-        );
-        if (typeof ctx?.waitUntil === 'function') ctx.waitUntil(putPromise.catch(() => {}));
-        else await putPromise;
-      }
-    } catch {}
     return new Response(bytes, { status: 200, headers });
   } catch (error) {
     if (error instanceof ApiError) throw error;
@@ -1267,6 +1328,7 @@ export async function trashPracticeExamOnDrive({
     for (const k of packCache.keys()) {
       if (k.startsWith(`${drivePackFileId}:`)) packCache.delete(k);
     }
+    if (db?._d1) await deleteExamPackCacheD1(db._d1, drivePackFileId).catch(() => {});
   }
   for (const k of folderCache.keys()) {
     if (allKeys.some((suffix) => k.endsWith(`:${suffix}`))) folderCache.delete(k);

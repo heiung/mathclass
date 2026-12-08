@@ -456,10 +456,10 @@ export async function renderForumWorkspace({
   }
 
   // Clean up previous forum render resources attached to root
-  if (typeof root._ltchForumDispose === 'function') {
-    root._ltchForumDispose();
+  if (typeof root._mcForumDispose === 'function') {
+    root._mcForumDispose();
   }
-  root._ltchForumDispose = disposeAllResources;
+  root._mcForumDispose = disposeAllResources;
 
   let renderToken = 0;
   const isAlive = token => token === renderToken && root.isConnected;

@@ -87,8 +87,8 @@ test('parseWordExamDocx parses Mau_dang_tai_TSA.docx with all 6 question types',
 });
 
 test('Bộ đề TEST (THPTQG 22 câu, HSA 235 câu, TSA 100 câu) upload, validate, render LaTeX & publish end-to-end without errors', async () => {
-  const TEST_SUITE_DIR = process.env.MC_LOCAL_EXAM_SUITE_DIR || '';
-  if (!TEST_SUITE_DIR || !fs.existsSync(TEST_SUITE_DIR)) return;
+  const TEST_SUITE_DIR = (process.env.MC_LOCAL_EXAM_SUITE_DIR || '');
+  if (!fs.existsSync(TEST_SUITE_DIR)) return;
 
   const { parseForumMath, renderForumFormula } = await import('../src/features/forum/forum-math.mjs');
   const { validateQuestions, checkExamStructure, projectVisibleQuestion } = await import('../worker/questions.mjs');
@@ -250,7 +250,7 @@ test('Bộ đề TEST (THPTQG 22 câu, HSA 235 câu, TSA 100 câu) upload, valid
     }
 
     // Upload & Publish through practiceRooms API
-    const pubReq = new Request('https://example.test/api/admin/practice/exams', {
+    const pubReq = new Request('https://mc.test/api/admin/practice/exams', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({

@@ -28,8 +28,8 @@ test('all public HTML pages enforce only-light color scheme, darkreader-lock, CS
     assert.match(html, /<meta\s+name="darkreader-lock"\s*>/i, `${file} missing darkreader-lock meta`);
     assert.doesNotMatch(html, /<style\b/i, `${file} must not contain inline <style> tags (CSP)`);
     assert.doesNotMatch(html, /\sstyle\s*=/i, `${file} must not contain inline style attributes (CSP)`);
-    assert.match(html, /favicon-32\.png\?v=20261119_brand_v2/, `${file} missing synced favicon-32`);
-    assert.match(html, /logo\.png\?v=20261119_brand_v2/, `${file} missing synced logo`);
+    assert.match(html, /favicon-32\.png\?v=20261207_brand_v3/, `${file} missing synced favicon-32`);
+    assert.match(html, /logo\.png\?v=20261207_brand_v3/, `${file} missing synced logo`);
   }
 });
 
@@ -59,6 +59,6 @@ test('transactional email templates enforce only-light color scheme and use sync
     const src = readFileSync(file, 'utf8');
     assert.match(src, /<meta\s+(?:\\"|")?name=(?:\\"|")?color-scheme(?:\\"|")?\s+content=(?:\\"|")?only light(?:\\"|")?\s*>/i, `${file} missing email color-scheme meta`);
     assert.match(src, /<meta\s+(?:\\"|")?name=(?:\\"|")?supported-color-schemes(?:\\"|")?\s+content=(?:\\"|")?light(?:\\"|")?\s*>/i, `${file} missing supported-color-schemes meta`);
-    assert.match(src, /logo\.png\?v=20261119_brand_v2/, `${file} missing synced brand logo URL`);
+    assert.match(src, /logo\.png\?v=20261207_brand_v3/, `${file} missing synced brand logo URL`);
   }
 });

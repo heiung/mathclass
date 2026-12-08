@@ -1,8 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
+import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { build as esbuild } from 'esbuild';
+import { chromium } from 'playwright';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -363,5 +366,455 @@ test('fullscreen proctoring and admin operations monitoring & history satisfy CS
     /\.mc-staff-header-actions\.mc-hub-gear-mode\s*\{/
   ]) {
     assert.match(css, sel, `Missing CSS rule for ${sel}`);
+  }
+});
+
+test('scrollable flex-column lists lock flex-shrink: 0 on child cards so 235-question lists never squash or clip text', async () => {
+  const css = await readRepoFile('src/styles/app.css');
+
+  assert.match(css, /\.mc-upload-q-item\s*\{[\s\S]*?flex-shrink:\s*0;/);
+  assert.match(css, /\.mc-upload-q-item-top\s*\{[\s\S]*?flex-shrink:\s*0;/);
+  assert.match(css, /\.mc-upload-q-snippet\s*\{[\s\S]*?flex-shrink:\s*0;/);
+  assert.match(css, /\.mc-upload-editor-pane\s*>\s*\*\s*\{[\s\S]*?flex-shrink:\s*0;/);
+  assert.match(css, /\.mc-select-list\s*>\s*\*\s*\{[\s\S]*?flex-shrink:\s*0;/);
+  assert.match(css, /\.notice-reads-row\s*\{[\s\S]*?flex-shrink:\s*0;/);
+  assert.match(css, /\.mc-history-row\s*\{[\s\S]*?flex-shrink:\s*0;/);
+  assert.match(css, /\.ops-proctor-timeline-item\s*\{[\s\S]*?flex-shrink:\s*0;/);
+  assert.match(css, /\.mc-result-left-col\s*>\s*\*,\s*\n\.mc-result-right-col\s*>\s*\*\s*\{[\s\S]*?flex-shrink:\s*0;/);
+});
+
+test('exam title formatters preserve leading [MC] prefix across upload and display flows', async () => {
+  const [practiceSrc, appSrc, practiceMod] = await Promise.all([
+    readRepoFile('src/features/practice/practice-rooms.mjs'),
+    readRepoFile('src/app/app.js'),
+    import('../src/features/practice/practice-rooms.mjs')
+  ]);
+
+  assert.equal(
+    practiceMod.formatExamTitleDisplay('  [MC] Đề thi thử THPTQG 01  '),
+    '[MC] Đề thi thử THPTQG 01'
+  );
+  assert.equal(
+    practiceMod.formatExamTitleDisplay('Đề 1 – Bộ đề HSA hoàn chỉnh'),
+    'Đề 1 – Bộ đề HSA hoàn chỉnh'
+  );
+  assert.doesNotMatch(
+    practiceSrc,
+    /function\s+formatExamTitleDisplay[\s\S]{0,160}\\\[MC\\\]/
+  );
+  assert.doesNotMatch(
+    appSrc,
+    /function\s+formatPracticeExamTitle[\s\S]{0,160}\\\[MC\\\]/
+  );
+});
+
+test('bulk upload modal removes empty hint box, supports mid-upload interrupt confirmation, and obeys CSP/CSS coverage', async () => {
+  const [practiceSrc, css, parserMod] = await Promise.all([
+    readRepoFile('src/features/practice/practice-rooms.mjs'),
+    readRepoFile('src/styles/app.css'),
+    import('../shared/hsa-pdf-exam-parser.mjs')
+  ]);
+
+  assert.doesNotMatch(practiceSrc, /mc-bulk-empty-box/, 'Empty bulk hint box must be removed');
+  assert.match(practiceSrc, /function\s+openUploadInterruptConfirmModal/);
+  assert.match(practiceSrc, /action:\s*'abort_staged_exam'/);
+  assert.match(practiceSrc, /addEventListener\('beforeunload'/);
+  assert.match(css, /\.mc-confirm-layer\s*\{[\s\S]*?z-index:\s*9800;/);
+  assert.match(css, /\.mc-interrupt-confirm-modal\s*\{/);
+  assert.match(css, /\.mc-interrupt-detail-list\s*\{/);
+  assert.match(css, /\.mc-interrupt-actions\s*\{/);
+
+  // parseHsaPdfExamFiles honors pre-aborted AbortSignal immediately
+  const ctrl = new AbortController();
+  ctrl.abort();
+  await assert.rejects(
+    parserMod.parseHsaPdfExamFiles([{ name: 'demo.pdf', size: 10, arrayBuffer: async () => new ArrayBuffer(0) }], {
+      signal: ctrl.signal
+    }),
+    (err) => err?.name === 'AbortError'
+  );
+});
+
+test('error reports manager modal, quick inline fix, editor jump-to-question & CSP/CSS rules stay intact', async () => {
+  const [practiceSrc, css] = await Promise.all([
+    readRepoFile('src/features/practice/practice-rooms.mjs'),
+    readRepoFile('src/styles/app.css')
+  ]);
+
+  assert.match(practiceSrc, /function\s+findQuestionIndexByFocus/);
+  assert.match(practiceSrc, /export\s+function\s+openReportQuestionModal/);
+  assert.match(practiceSrc, /export\s+function\s+openErrorReportsManagerModal/);
+  assert.match(practiceSrc, /regradeAffectedAttempts:\s*regradeChecked/);
+  assert.match(practiceSrc, /resolveReportIds:\s*targetResolveIds/);
+  assert.match(practiceSrc, /mc-editor-report-banner/);
+  assert.match(practiceSrc, /mc-upload-q-search-wrap/);
+  assert.match(practiceSrc, /mc-report-manager-backdrop/);
+  assert.match(practiceSrc, /class:\s*['"]mc-report-manager-modal['"]/);
+  assert.doesNotMatch(practiceSrc, /mc-modal-card\s+mc-modal-lg\s+mc-report-manager-modal/);
+  assert.doesNotMatch(practiceSrc, /Quản lý Báo lỗi Câu hỏi \(#MC-xxxx\)/);
+  assert.doesNotMatch(practiceSrc, /\bstyle\s*=\s*["'][^"']*["']/i, 'practice-rooms.mjs must have zero inline styles');
+
+  assert.doesNotMatch(css, /\.mc-report-item-card\s*\{/);
+  assert.doesNotMatch(css, /\.mc-report-row-top\s*\{/);
+  assert.match(css, /\.mc-report-manager-modal\s*\{[^}]*gap:\s*0;/s);
+  assert.match(css, /\.mc-report-manager-header\s*\{[^}]*align-items:\s*center;[^}]*padding:\s*16px\s+22px;/s);
+  assert.match(css, /\.mc-report-manager-title\s*\{/);
+  assert.match(css, /\.mc-report-manager-modal\s+\.meta\s*\{\s*margin:\s*0;\s*\}/);
+
+  for (const sel of [
+    /\.mc-report-count-pill\s*\{/,
+    /\.mc-report-cat-grid\s*\{/,
+    /\.mc-report-cat-chip\s*\{/,
+    /\.mc-report-manager-modal\s*\{/,
+    /\.mc-report-manager-header\s*\{/,
+    /\.mc-report-group-card\s*\{/,
+    /\.mc-report-inspect-nav\s*\{/,
+    /\.mc-report-inspect-footer\s*\{/,
+    /\.mc-upload-q-sidebar\s*\{/,
+    /\.mc-upload-q-search-wrap\s*\{/,
+    /\.mc-editor-report-banner\s*\{/
+  ]) {
+    assert.match(css, sel, `Missing CSS rule for ${sel}`);
+  }
+});
+
+test('Ban dieu hanh preview results tab, personal preview history UI, and responsive CSS satisfy CSP', async () => {
+  const [practiceSrc, css] = await Promise.all([
+    readRepoFile('src/features/practice/practice-rooms.mjs'),
+    readRepoFile('src/styles/app.css')
+  ]);
+
+  assert.match(practiceSrc, /mc-er-tabs has-staff-tab/);
+  assert.match(practiceSrc, /mc-exam-staff-preview-table/);
+  assert.match(practiceSrc, /Lịch sử làm thử/);
+  assert.match(practiceSrc, /Làm thử lại đề/);
+  assert.match(practiceSrc, /mc-er-view-link/);
+  assert.match(practiceSrc, /mc-result-preview-owner/);
+  assert.doesNotMatch(practiceSrc, /\bstyle\s*=\s*["'][^"']*["']/i, 'practice-rooms.mjs must have zero inline styles');
+
+  for (const sel of [
+    /\.mc-er-class-chip\.is-staff-role\s*\{/,
+    /\.mc-er-view-link\s*\{/,
+    /\.mc-result-preview-owner\s*\{/,
+    /\.mc-exam-results-toolbar\s+\.mc-er-tabs\.has-staff-tab\s*\{/,
+    /\.ops-console-table\.mc-exam-staff-preview-table\b/
+  ]) {
+    assert.match(css, sel, `Missing CSS rule for ${sel}`);
+  }
+});
+
+test('Bulk delete multi-select & scheduled exam release/close UI, modals, and responsive CSS satisfy CSP', async () => {
+  const [practiceSrc, css] = await Promise.all([
+    readRepoFile('src/features/practice/practice-rooms.mjs'),
+    readRepoFile('src/styles/app.css')
+  ]);
+
+  assert.match(practiceSrc, /function\s+openBulkDeleteExamsConfirmModal/);
+  assert.match(practiceSrc, /function\s+openExamScheduleModal/);
+  assert.match(practiceSrc, /action:\s*'bulk_delete_exams'/);
+  assert.match(practiceSrc, /action:\s*'update_schedule'/);
+  assert.match(practiceSrc, /releaseNow:\s*true/);
+  assert.match(practiceSrc, /Mở lại đề ngay/);
+  assert.match(practiceSrc, /mc-bulk-selection-bar/);
+  assert.match(practiceSrc, /mc-bulk-select-split/);
+  assert.match(practiceSrc, /mc-bulk-select-menu/);
+  assert.match(practiceSrc, /text:\s*'Tất cả'/);
+  assert.match(practiceSrc, /text:\s*'Bỏ chọn tất cả'/);
+  assert.match(practiceSrc, /mc-card-select-check/);
+  assert.match(practiceSrc, /mc-upload-schedule-grid/);
+  assert.match(practiceSrc, /mc-bulk-schedule-grid/);
+  assert.match(practiceSrc, /mc-room-exam-schedule-note/);
+  assert.match(practiceSrc, /chevronUp:/);
+  assert.match(practiceSrc, /chevronDown:/);
+  assert.match(practiceSrc, /mc-meta-collapse-btn/);
+  assert.match(practiceSrc, /mc-meta-expand-btn/);
+  assert.match(practiceSrc, /mc-upload-meta-summary-row/);
+  assert.match(practiceSrc, /mc-upload-meta-expanded-body/);
+  assert.doesNotMatch(practiceSrc, /\bstyle\s*=\s*["'][^"']*["']/i, 'practice-rooms.mjs must have zero inline styles');
+
+  for (const sel of [
+    /\.mc-bulk-select-toggle-btn\s*\{/,
+    /\.mc-bulk-selection-bar\s*\{/,
+    /\.mc-bulk-select-split\s*\{/,
+    /\.mc-bulk-select-menu\s*\{/,
+    /\.mc-bulk-select-menu\[hidden\]\s*\{/,
+    /\.mc-card-select-check\s*\{/,
+    /\.mc-bulk-delete-preview-list\s*\{/,
+    /\.mc-schedule-modal\s*\{/,
+    /\.mc-schedule-input-row\s*\{/,
+    /\.mc-upload-schedule-grid,\s*\.mc-bulk-schedule-grid\s*\{/,
+    /\.mc-room-exam-schedule-note\s*\{/,
+    /\.mc-room-hub-corner\.is-scheduled\s*\{/,
+    /\.mc-room-hub-corner\.is-closed\s*\{/,
+    /\.mc-upload-meta-summary-row\s*\{/,
+    /\.mc-meta-collapse-btn\s*\{/,
+    /\.mc-meta-expand-btn\s*\{/,
+    /\.mc-upload-meta-expanded-body\s*\{/
+  ]) {
+    assert.match(css, sel, `Missing CSS rule for ${sel}`);
+  }
+});
+
+test('openPracticeImageLightbox zooms small SVG and large PNG with wheel/buttons/click/pan under production CSP', async () => {
+  const [firebaseJsonRaw, appCss, bundleResult] = await Promise.all([
+    readRepoFile('firebase.json'),
+    readRepoFile('src/styles/app.css'),
+    esbuild({
+      entryPoints: [path.join(ROOT_DIR, 'src/features/practice/practice-rooms.mjs')],
+      bundle: true,
+      write: false,
+      format: 'esm',
+      target: 'es2022'
+    })
+  ]);
+
+  const firebaseCfg = JSON.parse(firebaseJsonRaw);
+  const cspHeader = firebaseCfg.hosting.headers
+    .find((h) => h.source === '**')
+    ?.headers?.find((h) => h.key === 'Content-Security-Policy')?.value;
+  assert.ok(cspHeader && cspHeader.includes("style-src 'self'"), 'Expected strict production CSP header');
+
+  const practiceBundle = bundleResult.outputFiles[0].text;
+  const svgDiagram = `<svg xmlns="http://www.w3.org/2000/svg" width="420" height="290" viewBox="0 0 420 290"><rect width="420" height="290" fill="#ffffff" stroke="#cbd5e1"/><path d="M 40 240 C 120 40, 260 250, 380 40" stroke="#013f93" stroke-width="3" fill="none"/><text x="190" y="28" font-family="sans-serif" font-size="16" font-weight="bold">y = f'(x)</text></svg>`;
+  const harnessJs = `
+    import { openPracticeImageLightbox } from '/practice-bundle.mjs';
+    window.__openLightbox = openPracticeImageLightbox;
+  `;
+  const harnessHtml = `<!doctype html><html lang="vi"><head><meta charset="utf-8"><link rel="stylesheet" href="/app.css"></head><body><script type="module" src="/harness.js"></script></body></html>`;
+
+  const server = http.createServer((req, res) => {
+    const pathname = new URL(req.url, 'http://127.0.0.1').pathname;
+    if (pathname === '/') {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': cspHeader });
+      res.end(harnessHtml);
+      return;
+    }
+    if (pathname === '/app.css') {
+      res.writeHead(200, { 'Content-Type': 'text/css; charset=utf-8' });
+      res.end(appCss);
+      return;
+    }
+    if (pathname === '/practice-bundle.mjs') {
+      res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8' });
+      res.end(practiceBundle);
+      return;
+    }
+    if (pathname === '/harness.js') {
+      res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8' });
+      res.end(harnessJs);
+      return;
+    }
+    if (pathname === '/diagram.svg') {
+      res.writeHead(200, { 'Content-Type': 'image/svg+xml' });
+      res.end(svgDiagram);
+      return;
+    }
+    res.writeHead(404);
+    res.end('Not found');
+  });
+
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+  const baseUrl = `http://127.0.0.1:${port}`;
+  let browser;
+  try {
+    browser = await chromium.launch({ headless: true });
+    const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    const page = await context.newPage();
+    const consoleErrors = [];
+    const pageErrors = [];
+    const cspViolations = [];
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') consoleErrors.push(msg.text());
+    });
+    page.on('pageerror', (err) => pageErrors.push(err.message));
+
+    await page.goto(`${baseUrl}/`, { waitUntil: 'networkidle' });
+    await page.evaluate(() => {
+      window.__cspViolations = [];
+      document.addEventListener('securitypolicyviolation', (e) => {
+        window.__cspViolations.push(`${e.violatedDirective}:${e.blockedURI}`);
+      });
+      window.__openLightbox('/diagram.svg', "Đồ thị y = f'(x)");
+    });
+
+    await page.waitForFunction(() => {
+      const img = document.querySelector('.mc-img-lightbox-img');
+      return img && img.complete && img.getBoundingClientRect().width > 100;
+    });
+
+    const readState = () => page.evaluate(() => {
+      const img = document.querySelector('.mc-img-lightbox-img');
+      const stage = document.querySelector('.mc-img-lightbox-stage');
+      const level = document.querySelector('.mc-img-lightbox-zoom-level');
+      const btn = document.querySelector('.mc-img-lightbox-zoom-btn');
+      const r = img.getBoundingClientRect();
+      return {
+        w: Math.round(r.width),
+        h: Math.round(r.height),
+        level: level?.textContent,
+        btnText: btn?.textContent,
+        isZoomed: img.classList.contains('is-zoomed'),
+        scrollLeft: stage.scrollLeft,
+        scrollTop: stage.scrollTop,
+        canScrollX: stage.scrollWidth > stage.clientWidth,
+        canScrollY: stage.scrollHeight > stage.clientHeight,
+        csp: window.__cspViolations
+      };
+    });
+
+    const initial = await readState();
+    assert.equal(initial.level, '100%');
+    assert.equal(initial.btnText, 'Phóng to');
+    assert.equal(initial.isZoomed, false);
+    assert.ok(initial.w >= 415 && initial.w <= 425, `Expected ~420px initial width, got ${initial.w}`);
+
+    // Click primary quick-zoom button -> 175% (~735px)
+    await page.click('.mc-img-lightbox-zoom-btn');
+    const quickZoomed = await readState();
+    assert.equal(quickZoomed.level, '175%');
+    assert.equal(quickZoomed.btnText, 'Thu gọn vừa màn hình');
+    assert.equal(quickZoomed.isZoomed, true);
+    assert.ok(quickZoomed.w >= 725 && quickZoomed.w <= 745, `Expected ~735px at 175%, got ${quickZoomed.w}`);
+
+    // Click '+' button -> 200%, 250%, 300% (exceeds stage so panning works)
+    await page.click('button[aria-label="Phóng to hình ảnh"]');
+    const at200 = await readState();
+    assert.equal(at200.level, '200%');
+    assert.ok(at200.w >= 830 && at200.w <= 850, `Expected ~840px at 200%, got ${at200.w}`);
+
+    await page.click('button[aria-label="Phóng to hình ảnh"]');
+    await page.click('button[aria-label="Phóng to hình ảnh"]');
+    const at300 = await readState();
+    assert.equal(at300.level, '300%');
+    assert.ok(at300.w >= 1250 && at300.w <= 1270, `Expected ~1260px at 300%, got ${at300.w}`);
+    assert.equal(at300.canScrollX, true);
+    assert.equal(at300.canScrollY, true);
+
+    // Drag-pan inside stage must scroll without collapsing zoom back to 100%
+    const stageBox = await page.locator('.mc-img-lightbox-stage').boundingBox();
+    const startX = stageBox.x + stageBox.width / 2;
+    const startY = stageBox.y + stageBox.height / 2;
+    await page.mouse.move(startX, startY);
+    await page.mouse.down();
+    await page.mouse.move(startX - 90, startY - 60, { steps: 5 });
+    await page.mouse.up();
+    const afterDrag = await readState();
+    assert.equal(afterDrag.level, '300%', 'Dragging to pan must not accidentally reset zoom');
+    assert.notEqual(afterDrag.scrollLeft, at300.scrollLeft, 'Dragging horizontally must scroll stage');
+
+    // Wheel down zooms out from 300% -> 250%
+    await page.mouse.wheel(0, 120);
+    const afterWheelOut = await readState();
+    assert.equal(afterWheelOut.level, '250%');
+
+    // Click 'Thu gọn vừa màn hình' resets back to 100%
+    await page.click('.mc-img-lightbox-zoom-btn');
+    const reset = await readState();
+    assert.equal(reset.level, '100%');
+    assert.equal(reset.isZoomed, false);
+    assert.ok(reset.w >= 415 && reset.w <= 425, `Expected reset back to ~420px, got ${reset.w}`);
+
+    // Click '-' zooms down to 75% (~315px)
+    await page.click('button[aria-label="Thu nhỏ hình ảnh"]');
+    const at75 = await readState();
+    assert.equal(at75.level, '75%');
+    assert.ok(at75.w >= 310 && at75.w <= 320, `Expected ~315px at 75%, got ${at75.w}`);
+
+    // Click directly on image resets back to 100%, then click again zooms to 175%
+    await page.click('.mc-img-lightbox-img');
+    assert.equal((await readState()).level, '100%');
+    await page.click('.mc-img-lightbox-img');
+    assert.equal((await readState()).level, '175%');
+
+    cspViolations.push(...(await readState()).csp);
+    assert.deepEqual(cspViolations, []);
+    assert.deepEqual(pageErrors, []);
+    assert.deepEqual(consoleErrors, []);
+    await context.close();
+  } finally {
+    await browser?.close();
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+test('Schedule modal and upload datetime-local inputs match sibling clear buttons in height and column alignment on Desktop and Mobile', async () => {
+  const appCss = await readRepoFile('src/styles/app.css');
+  const html = `<!doctype html><html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${appCss}</style></head><body>
+    <div class="mc-modal-backdrop">
+      <div class="mc-modal-card mc-schedule-modal">
+        <div class="mc-schedule-field-group">
+          <div class="mc-field-label">
+            <label class="mc-schedule-label" for="m-open">Thời điểm phát hành / mở đề</label>
+            <div class="mc-schedule-input-row">
+              <input id="m-open" type="datetime-local" class="mc-input" value="2027-01-10T08:00">
+              <button id="m-open-btn" type="button" class="mc-btn mc-btn-outline mc-schedule-clear-btn">Mở ngay</button>
+            </div>
+          </div>
+          <div class="mc-field-label">
+            <label class="mc-schedule-label" for="m-close">Thời điểm đóng đề</label>
+            <div class="mc-schedule-input-row">
+              <input id="m-close" type="datetime-local" class="mc-input" value="2027-01-15T22:00">
+              <button id="m-close-btn" type="button" class="mc-btn mc-btn-outline mc-schedule-clear-btn">Không đóng</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="mc-exam-fullscreen-overlay is-upload-workspace">
+      <div class="mc-upload-schedule-grid">
+        <div class="mc-field-label">
+          <label class="mc-schedule-label" for="u-open">Hẹn giờ phát hành</label>
+          <div class="mc-schedule-input-row">
+            <input id="u-open" type="datetime-local" class="mc-input" value="2027-01-10T08:00">
+            <button id="u-open-btn" type="button" class="mc-btn mc-btn-outline mc-schedule-clear-btn">Xóa</button>
+          </div>
+        </div>
+        <div class="mc-field-label">
+          <label class="mc-schedule-label" for="u-close">Hẹn giờ đóng đề</label>
+          <div class="mc-schedule-input-row">
+            <input id="u-close" type="datetime-local" class="mc-input" value="2027-01-15T22:00">
+            <button id="u-close-btn" type="button" class="mc-btn mc-btn-outline mc-schedule-clear-btn">Xóa</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </body></html>`;
+
+  let browser;
+  try {
+    browser = await chromium.launch({ headless: true });
+    for (const vp of [
+      { name: 'Desktop', width: 1440, height: 900, expectedH: 42 },
+      { name: 'Mobile', width: 390, height: 844, expectedH: 44 }
+    ]) {
+      const context = await browser.newContext({ viewport: { width: vp.width, height: vp.height } });
+      const page = await context.newPage();
+      await page.setContent(html, { waitUntil: 'load' });
+      const boxes = await page.evaluate(() => {
+        const ids = ['m-open', 'm-open-btn', 'm-close', 'm-close-btn', 'u-open', 'u-open-btn', 'u-close', 'u-close-btn'];
+        const out = {};
+        for (const id of ids) {
+          const el = document.getElementById(id);
+          const r = el.getBoundingClientRect();
+          out[id] = { x: r.x, y: r.y, w: r.width, h: r.height, right: r.right };
+        }
+        out.overflow = document.documentElement.scrollWidth - window.innerWidth;
+        return out;
+      });
+      assert.ok(boxes.overflow <= 0, `${vp.name}: unexpected horizontal overflow ${boxes.overflow}px`);
+      assert.ok(Math.abs(boxes['m-open'].h - vp.expectedH) <= 0.5, `${vp.name} m-open height ${boxes['m-open'].h} !== ${vp.expectedH}`);
+      assert.ok(Math.abs(boxes['m-open-btn'].h - vp.expectedH) <= 0.5, `${vp.name} m-open-btn height ${boxes['m-open-btn'].h} !== ${vp.expectedH}`);
+      assert.ok(Math.abs(boxes['m-close'].h - vp.expectedH) <= 0.5, `${vp.name} m-close height ${boxes['m-close'].h} !== ${vp.expectedH}`);
+      assert.ok(Math.abs(boxes['m-close-btn'].h - vp.expectedH) <= 0.5, `${vp.name} m-close-btn height ${boxes['m-close-btn'].h} !== ${vp.expectedH}`);
+      assert.ok(Math.abs(boxes['m-open'].w - boxes['m-close'].w) <= 0.5, `${vp.name} input widths mismatch: ${boxes['m-open'].w} vs ${boxes['m-close'].w}`);
+      assert.ok(Math.abs(boxes['m-open'].right - boxes['m-close'].right) <= 0.5, `${vp.name} input right edges misaligned: ${boxes['m-open'].right} vs ${boxes['m-close'].right}`);
+      assert.ok(Math.abs(boxes['m-open-btn'].w - boxes['m-close-btn'].w) <= 0.5, `${vp.name} button widths mismatch: ${boxes['m-open-btn'].w} vs ${boxes['m-close-btn'].w}`);
+      assert.ok(Math.abs(boxes['u-open'].h - boxes['u-open-btn'].h) <= 0.5, `${vp.name} upload row 1 height mismatch: ${boxes['u-open'].h} vs ${boxes['u-open-btn'].h}`);
+      assert.ok(Math.abs(boxes['u-close'].h - boxes['u-close-btn'].h) <= 0.5, `${vp.name} upload row 2 height mismatch: ${boxes['u-close'].h} vs ${boxes['u-close-btn'].h}`);
+      await context.close();
+    }
+  } finally {
+    await browser?.close();
   }
 });

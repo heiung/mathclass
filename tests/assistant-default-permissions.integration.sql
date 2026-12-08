@@ -1,3 +1,4 @@
+-- Copyright (c) 2026 HeiuNG. All Rights Reserved.
 -- Prepare fixtures and migration 018 in one transaction, run these assertions,
 -- then ROLLBACK. Existing per-class grants in the fixture are intentional.
 -- PRE-MIGRATION

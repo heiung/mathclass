@@ -130,12 +130,23 @@ test('practice-rooms.mjs integrates AI guide card and modal in single and bulk u
   assert.match(roomsSrc, /openAiExamGuideModal\s*\(/);
 
   const bulkStart = roomsSrc.indexOf('function openBulkWordExamUploadModal(');
-  assert.ok(bulkStart !== -1, 'Expected openBulkWordExamUploadModal');
-  const bulkSlice = roomsSrc.slice(bulkStart, bulkStart + 18000);
+  const bulkEnd = roomsSrc.indexOf('function openStorageDiagnosticsModal(', bulkStart);
+  assert.ok(bulkStart !== -1 && bulkEnd > bulkStart, 'Expected openBulkWordExamUploadModal');
+  const bulkSlice = roomsSrc.slice(bulkStart, bulkEnd);
   assert.ok(bulkSlice.includes('mc-bulk-ai-guide-bar'), 'Bulk upload modal must include AI guide bar');
   assert.ok(bulkSlice.includes('openAiExamGuideModal('), 'Bulk upload modal must open AI guide modal');
   assert.ok(!roomsSrc.includes('mc-ai-btn-rec-pill'), 'Upload workspace buttons must not embed Khuyên dùng pill inside button');
   assert.ok(roomsSrc.includes('mc-dropzone-methods-box'), 'Empty dropzone must describe the 2 upload methods');
+
+  const partialIdx = roomsSrc.indexOf('mc-upload-partial-card');
+  const stripStart = roomsSrc.indexOf("class: 'mc-upload-drop-actions'");
+  const stripEnd = roomsSrc.indexOf('const rawPart3 =', stripStart);
+  assert.ok(partialIdx !== -1 && partialIdx < stripStart, 'Partial exam option card must appear in metaBar before mc-upload-drop-actions');
+  assert.ok(stripStart !== -1 && stripEnd > stripStart, 'Expected mc-upload-drop-actions block in openWordExamUploadModal');
+  const stripSlice = roomsSrc.slice(stripStart, stripEnd);
+  assert.ok(!stripSlice.includes('mc-btn-ai'), 'Single upload action bar must not duplicate AI guide button next to AI guide card');
+  assert.ok(!stripSlice.includes('mc-template-link'), 'Single upload action bar must not duplicate template download link next to AI guide card');
+  assert.ok(!stripSlice.includes('mc-inline-check'), 'Single upload action bar must only hold action buttons, not the partial-exam checkbox');
 
   const guideSrc = await readRepoFile('src/features/practice/word-exam-ai-guide.mjs');
   assert.ok(guideSrc.includes('mc-ai-recommended-badge'), 'AI guide card and modal must display Khuyên dùng badge');

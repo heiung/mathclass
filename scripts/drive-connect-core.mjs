@@ -8,11 +8,11 @@ export class ConnectError extends Error {constructor(code){super('Không thể h
 function base64url(bytes){return Buffer.from(bytes).toString('base64url');}
 function validSecret(v,max=4096){return typeof v==='string'&&v.length>0&&v.length<=max&&!/[\u0000-\u0020\u007f]/.test(v);}
 export function validateClient(client){
- if(!client||typeof client.client_id!=='string'||!/^\d+-[a-z0-9]+\.apps\.googleusercontent\.com$/.test(client.client_id)||!validSecret(client.client_secret)||!Array.isArray(client.redirect_uris)||!client.redirect_uris.includes(redirectUri))throw new ConnectError('invalid_client');
+ if(!client||typeof client.client_id!=='string'||!/^000000000000-[a-z0-9]+\.apps\.googleusercontent\.com$/.test(client.client_id)||!validSecret(client.client_secret)||!Array.isArray(client.redirect_uris)||!client.redirect_uris.includes(redirectUri))throw new ConnectError('invalid_client');
  return {clientId:client.client_id,clientSecret:client.client_secret};
 }
 export function createAuthorization({clientId,random=randomBytes}){
- if(typeof clientId!=='string'||!/^\d+-[a-z0-9]+\.apps\.googleusercontent\.com$/.test(clientId))throw new ConnectError('invalid_client');
+ if(typeof clientId!=='string'||!/^000000000000-[a-z0-9]+\.apps\.googleusercontent\.com$/.test(clientId))throw new ConnectError('invalid_client');
  const state=base64url(random(32)),verifier=base64url(random(48)),challenge=base64url(createHash('sha256').update(verifier).digest());
  const url=new URL('https://accounts.google.com/o/oauth2/v2/auth');
  url.search=new URLSearchParams({client_id:clientId,redirect_uri:redirectUri,response_type:'code',scope:driveScope,access_type:'offline',prompt:'consent',login_hint:officialEmail,state,code_challenge:challenge,code_challenge_method:'S256'}).toString();

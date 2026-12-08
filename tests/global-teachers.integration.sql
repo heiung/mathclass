@@ -1,3 +1,4 @@
+-- Copyright (c) 2026 HeiuNG. All Rights Reserved.
 -- Run after creating migration 016's functions and triggers in the same
 -- transaction; finish with ROLLBACK so these fixtures are never retained.
 insert into public.mc_school_years(id,name,starts_on,ends_on)

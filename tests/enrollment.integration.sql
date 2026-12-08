@@ -1,3 +1,4 @@
+-- Copyright (c) 2026 HeiuNG. All Rights Reserved.
 -- Temporary test data only; the whole transaction is rolled back.
 begin;
 insert into public.mc_accounts(uid,display_name,email,status,roles) values

@@ -11,3 +11,5 @@ Disallow: /class/
 Disallow: /practice/
 Disallow: /enrollments
 Disallow: /onboarding
+
+Sitemap: https://mathcenter.example.com/sitemap.xml

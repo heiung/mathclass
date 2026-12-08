@@ -145,10 +145,10 @@ test('requireConsent pauses new Google accounts before issuing OTP and proceeds 
   });
 
   const needsConsent = await flow.begin('google-new');
-  assert.deepEqual(needsConsent, { requiresConsent: true, email: 'new@gmail.com', policyVersion: '1.1' });
+  assert.deepEqual(needsConsent, { requiresConsent: true, email: 'new@gmail.com', policyVersion: '1.2' });
   assert.equal(otpIssued, 0);
 
-  const issued = await flow.begin('google-new', { consentPrivacy: true, policyVersion: '1.1' });
+  const issued = await flow.begin('google-new', { consentPrivacy: true, policyVersion: '1.2' });
   assert.equal(issued.challengeId, 'ch-g-new');
   assert.equal(otpIssued, 1);
 });

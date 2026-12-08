@@ -5,6 +5,9 @@ import { comparePracticeExamSequence } from '../src/features/practice/practice-r
 import {
   canManagePracticePool,
   hydrateAttemptQuestionsMediaFromExam,
+  isExamClosedForStudent,
+  isExamUnreleasedForStudent,
+  isStudentAllowedExam,
   matchesPracticeGradePool,
   practiceRooms,
   saveAttemptRowToDb,
@@ -37,10 +40,12 @@ function createInMemoryPracticeDb(seed = {}) {
       ])
     ],
     mc_accounts: [...(seed.accounts || [])],
+    mc_class_memberships: [...(seed.memberships || [])],
     mc_student_grade_history: [...(seed.gradeHistory || [])],
     mc_exams: [...(seed.exams || [])],
     mc_exam_year_shares: [...(seed.shares || [])],
     mc_practice_attempts: [...(seed.attempts || [])],
+    mc_practice_proctor_events: [...(seed.proctorEvents || [])],
     mc_question_bank: [],
     mc_question_versions: [],
     mc_question_reports: []
@@ -289,7 +294,7 @@ test('practiceRooms end-to-end: upload draft, start attempt, draft save, submit,
       { id: 'class-11a-old', name: 'Lớp 11A', grade: 11, school_year_id: 'year-2025-2026', archived: true }
     ],
     accounts: [
-      { uid: 'teacher-1', display_name: 'GV. Nguyễn Minh Anh', status: 'active', roles: ['teacher'] },
+      { uid: 'teacher-1', display_name: 'Giáo viên phụ trách', status: 'active', roles: ['teacher'] },
       { uid: 'student-1', display_name: 'Nguyễn Văn An', student_code: 'HS001', status: 'active', roles: ['student'] },
       { uid: 'alumni-1', display_name: 'Trần Cựu HS', student_code: 'HS000', status: 'active', roles: ['student'] }
     ],
@@ -625,13 +630,13 @@ test('HSA & TSA multi-section exam flow: waiting screen, start_section, finish_s
   const db = createInMemoryPracticeDb({
     classes: [{ id: 'class-12a', name: 'Lớp 12A', grade: 12, school_year_id: 'year-2026-2027', archived: false }],
     accounts: [
-      { uid: 'teacher-1', display_name: 'GV. Nguyễn Minh Anh', status: 'active', roles: ['teacher'] },
+      { uid: 'teacher-1', display_name: 'Giáo viên phụ trách', status: 'active', roles: ['teacher'] },
       { uid: 'student-12', display_name: 'Nguyễn Văn An', student_code: 'HS1201', status: 'active', roles: ['student'] }
     ],
     memberships: [{ class_id: 'class-12a', uid: 'student-12', member_role: 'student', status: 'active' }]
   });
 
-  const teacherActor = { uid: 'teacher-1', name: 'GV. Nguyễn Minh Anh', status: 'active', roles: ['teacher'], memberships: [] };
+  const teacherActor = { uid: 'teacher-1', name: 'Giáo viên phụ trách', status: 'active', roles: ['teacher'], memberships: [] };
   const studentActor = {
     uid: 'student-12',
     name: 'Nguyễn Văn An',
@@ -787,7 +792,7 @@ test('practiceRooms falls back cleanly when 0021-0024 tables/RPCs/columns are ab
   const baseDb = createInMemoryPracticeDb({
     classes: [{ id: 'class-12a', name: 'Lớp 12A', grade: 12, school_year_id: 'year-2026-2027', archived: false }],
     accounts: [
-      { uid: 'teacher-1', display_name: 'GV. Nguyễn Minh Anh', status: 'active', roles: ['teacher'] },
+      { uid: 'teacher-1', display_name: 'Giáo viên phụ trách', status: 'active', roles: ['teacher'] },
       { uid: 'student-12', display_name: 'Nguyễn Văn An', student_code: 'HS1201', status: 'active', roles: ['student'] }
     ],
     memberships: [{ class_id: 'class-12a', uid: 'student-12', member_role: 'student', status: 'active' }]
@@ -842,7 +847,7 @@ test('practiceRooms falls back cleanly when 0021-0024 tables/RPCs/columns are ab
     error: { code: 'PGRST202', message: `Could not find the function public.${fnName} in the schema cache` }
   });
 
-  const teacherActor = { uid: 'teacher-1', name: 'GV. Nguyễn Minh Anh', status: 'active', roles: ['teacher'], memberships: [] };
+  const teacherActor = { uid: 'teacher-1', name: 'Giáo viên phụ trách', status: 'active', roles: ['teacher'], memberships: [] };
   const studentActor = {
     uid: 'student-12',
     name: 'Nguyễn Văn An',
@@ -1512,6 +1517,849 @@ test('HSA full submit_section completion, expired section submission, idempotent
   const directFalseCount = (clientSrc.match(/showHsaSummaryFirst:\s*false/g) || []).length;
   assert.ok(directFalseCount >= 3, 'Expected submitFullExam, submitCurrentSection, and history review to disable summary-first');
 });
+
+test('question error reports enrich metadata, support detail inspection + inline question fix + attempt regrade', async () => {
+  const now = Date.now();
+  const examQuestions = [
+    {
+      id: 'q_1',
+      order: 1,
+      questionCode: 'MC-5001',
+      version: 1,
+      section: 'part_1',
+      type: 'single',
+      points: 1,
+      prompt: 'Tính giá trị $1 + 1$',
+      options: ['1', '2', '3', '4'],
+      answer: 'B',
+      solution: '1 + 1 = 2'
+    },
+    {
+      id: 'q_2',
+      order: 2,
+      questionCode: 'MC-5002',
+      version: 1,
+      section: 'part_1',
+      type: 'single',
+      points: 1,
+      prompt: 'Tính giá trị $2 + 2$',
+      options: ['3', '4', '5', '6'],
+      answer: 'A', // intentional wrong key on question 2 (should be B)
+      solution: 'Đáp án cũ sai là A'
+    }
+  ];
+  const exam = {
+    id: 'exam_hsa_rep_01',
+    class_id: null,
+    title: '[MC] Đề 01 HSA Test Báo Lỗi',
+    exam_code: '01',
+    exam_type: 'hsa',
+    exam_mode: 'full',
+    target_grade: 12,
+    school_year_id: 'year-2026-2027',
+    duration_minutes: 195,
+    section_config: [],
+    status: 'published',
+    opens_at: now - 10_000,
+    closes_at: null,
+    results_at: now - 10_000,
+    solutions_at: now - 10_000,
+    questions: examQuestions,
+    created_by: 'teacher_1',
+    updated_at: now - 5_000
+  };
+  const attemptStudent = {
+    id: 'att_rep_stu_01',
+    exam_id: exam.id,
+    uid: 'stu_rep_01',
+    attempt_no: 1,
+    is_preview: false,
+    practice_mode: 'full',
+    section_key: 'all',
+    status: 'submitted',
+    started_at: now - 9_000,
+    submitted_at: now - 1_000,
+    expires_at: now + 100_000,
+    attempt_questions: examQuestions.map(compactQuestionStub),
+    responses: { q_1: 'B', q_2: 'B' },
+    score: 1,
+    max_score: 2,
+    results: [
+      { id: 'q_1', earned: 1, points: 1, correct: true, answered: true },
+      { id: 'q_2', earned: 0, points: 1, correct: false, answered: true }
+    ],
+    revision: 1
+  };
+  const studentActor = {
+    uid: 'stu_rep_01',
+    status: 'active',
+    roles: ['student'],
+    display_name: 'Nguyễn Văn An',
+    student_code: 'MC101',
+    memberships: [{ class_id: 'cls_12a1', member_role: 'student', status: 'active' }]
+  };
+  const teacherActor = {
+    uid: 'teacher_1',
+    status: 'active',
+    roles: ['teacher'],
+    display_name: 'Giáo viên phụ trách',
+    memberships: []
+  };
+  const db = createInMemoryPracticeDb({
+    classes: [{ id: 'cls_12a1', name: '12A1', grade: 12, school_year_id: 'year-2026-2027', archived: false }],
+    accounts: [
+      { uid: 'stu_rep_01', display_name: 'Nguyễn Văn An', student_code: 'MC101', status: 'active', roles: ['student'] },
+      { uid: 'teacher_1', display_name: 'Giáo viên phụ trách', status: 'active', roles: ['teacher'] }
+    ],
+    exams: [exam],
+    attempts: [attemptStudent]
+  });
+
+  // 1. Student submits report with quick category and empty note -> auto-populates description >= 5 chars + question_order
+  const repSubmitRes = await practiceRooms(
+    new Request('https://mathcenter.example.com/api/practice/report-error', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        attemptId: attemptStudent.id,
+        examId: exam.id,
+        questionId: 'q_2',
+        questionCode: 'MC-5002',
+        category: 'wrong_answer',
+        note: ''
+      })
+    }),
+    '/api/practice/report-error',
+    { db, actor: studentActor }
+  );
+  assert.equal(repSubmitRes.status, 201);
+  const repSubmitData = await repSubmitRes.json();
+  assert.equal(repSubmitData.ok, true);
+  assert.equal(repSubmitData.category, 'wrong_answer');
+  assert.equal(repSubmitData.questionOrder, 2);
+
+  // 2. Practice rooms lobby returns openReportCount for teacher
+  const roomsRes = await practiceRooms(
+    new Request('https://mathcenter.example.com/api/practice/rooms', { method: 'GET' }),
+    '/api/practice/rooms',
+    { db, actor: teacherActor }
+  );
+  assert.equal(roomsRes.status, 200);
+  const roomsData = await roomsRes.json();
+  assert.equal(roomsData.access.openReportCount, 1);
+
+  // 3. Reports list endpoint enriches exam title, question number, reporter name, and summary counts
+  const listRes = await practiceRooms(
+    new Request('https://mathcenter.example.com/api/admin/practice/reports', { method: 'GET' }),
+    '/api/admin/practice/reports',
+    { db, actor: teacherActor }
+  );
+  assert.equal(listRes.status, 200);
+  const listData = await listRes.json();
+  assert.equal(listData.items.length, 1);
+  assert.equal(listData.summary.openCount, 1);
+  const rep = listData.items[0];
+  assert.equal(rep.examTitle, exam.title);
+  assert.equal(rep.questionNumber, 2);
+  assert.equal(rep.questionIndex, 1);
+  assert.equal(rep.questionId, 'q_2');
+  assert.equal(rep.reporterName, 'Nguyễn Văn An');
+  assert.equal(rep.reporterStudentCode, 'MC101');
+
+  // 4. Detail endpoint returns exact question & student submitted response
+  const detailRes = await practiceRooms(
+    new Request(
+      `https://mathcenter.example.com/api/admin/practice/reports?detail=1&examId=${exam.id}&questionCode=MC-5002&attemptIds=${attemptStudent.id}`,
+      { method: 'GET' }
+    ),
+    '/api/admin/practice/reports',
+    { db, actor: teacherActor }
+  );
+  assert.equal(detailRes.status, 200);
+  const detailData = await detailRes.json();
+  assert.equal(detailData.questionNumber, 2);
+  assert.equal(detailData.question.id, 'q_2');
+  assert.equal(detailData.attemptResponses[attemptStudent.id], 'B');
+
+  // 5. Admin exam detail endpoint includes openReports for editor jump banner
+  const examDetailRes = await practiceRooms(
+    new Request(`https://mathcenter.example.com/api/admin/practice/exams/${exam.id}`, { method: 'GET' }),
+    `/api/admin/practice/exams/${exam.id}`,
+    { db, actor: teacherActor }
+  );
+  assert.equal(examDetailRes.status, 200);
+  const examDetailData = await examDetailRes.json();
+  assert.equal(examDetailData.openReports.length, 1);
+  assert.equal(examDetailData.openReports[0].question_order, 2);
+
+  // 6. Teacher fixes answer to 'B', regrades submitted attempts, and closes the report atomically
+  const fixRes = await practiceRooms(
+    new Request('https://mathcenter.example.com/api/admin/practice/questions', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        examId: exam.id,
+        questionId: 'q_2',
+        questionCode: 'MC-5002',
+        question: {
+          ...detailData.question,
+          answer: 'B',
+          solution: '2 + 2 = 4 nên chọn B.'
+        },
+        changeNote: 'Sửa đáp án đúng thành B',
+        regradeAffectedAttempts: true,
+        resolveReportIds: [rep.id]
+      })
+    }),
+    '/api/admin/practice/questions',
+    { db, actor: teacherActor }
+  );
+  assert.equal(fixRes.status, 200);
+  const fixData = await fixRes.json();
+  assert.equal(fixData.regradedCount, 1);
+  assert.equal(fixData.resolvedReportCount, 1);
+  assert.equal(fixData.question.answer, 'B');
+
+  // Verify student attempt was regraded to 2/2 and report closed
+  const updatedListRes = await practiceRooms(
+    new Request('https://mathcenter.example.com/api/admin/practice/reports', { method: 'GET' }),
+    '/api/admin/practice/reports',
+    { db, actor: teacherActor }
+  );
+  const updatedListData = await updatedListRes.json();
+  assert.equal(updatedListData.summary.openCount, 0);
+  assert.equal(updatedListData.summary.resolvedCount, 1);
+
+  const attResultRes = await practiceRooms(
+    new Request(`https://mathcenter.example.com/api/practice/exams/${exam.id}/attempts/${attemptStudent.id}`, { method: 'GET' }),
+    `/api/practice/exams/${exam.id}/attempts/${attemptStudent.id}`,
+    { db, actor: studentActor }
+  );
+  assert.equal(attResultRes.status, 200);
+  const attResultData = await attResultRes.json();
+  assert.equal(attResultData.score, 2);
+});
+
+test('Ban dieu hanh preview attempts: sequential history, admin/teacher visibility in class-results, strict isolation from student stats & RBAC', async () => {
+  const db = createInMemoryPracticeDb({
+    classes: [{ id: 'class-12a', name: 'Lớp 12A', grade: 12, school_year_id: 'year-2026-2027', archived: false }],
+    accounts: [
+      { uid: 'admin-1', display_name: 'Giáo viên phụ trách (Admin)', status: 'active', roles: ['admin'] },
+      { uid: 'teacher-1', display_name: 'Thầy Minh (GV)', status: 'active', roles: ['teacher'] },
+      { uid: 'assistant-1', display_name: 'Trợ giảng Lan', status: 'active', roles: ['assistant'] },
+      { uid: 'student-1', display_name: 'Học sinh An', student_code: 'HS1201', status: 'active', roles: ['student'] }
+    ],
+    memberships: [
+      { class_id: 'class-12a', uid: 'teacher-1', member_role: 'teacher', status: 'active', permissions: ['practice.manage'] },
+      { class_id: 'class-12a', uid: 'assistant-1', member_role: 'assistant', status: 'active', permissions: ['practice.manage'] },
+      { class_id: 'class-12a', uid: 'student-1', member_role: 'student', status: 'active' }
+    ]
+  });
+
+  const adminActor = { uid: 'admin-1', name: 'Giáo viên phụ trách (Admin)', status: 'active', roles: ['admin'], memberships: [] };
+  const teacherActor = {
+    uid: 'teacher-1',
+    name: 'Thầy Minh (GV)',
+    status: 'active',
+    roles: ['teacher'],
+    memberships: [{ class_id: 'class-12a', uid: 'teacher-1', member_role: 'teacher', status: 'active', permissions: ['practice.manage'] }]
+  };
+  const assistantActor = {
+    uid: 'assistant-1',
+    name: 'Trợ giảng Lan',
+    status: 'active',
+    roles: ['assistant'],
+    memberships: [{ class_id: 'class-12a', uid: 'assistant-1', member_role: 'assistant', status: 'active', permissions: ['practice.manage'] }]
+  };
+  const studentActor = {
+    uid: 'student-1',
+    name: 'Học sinh An',
+    student_code: 'HS1201',
+    status: 'active',
+    roles: ['student'],
+    memberships: [{ class_id: 'class-12a', uid: 'student-1', member_role: 'student', status: 'active' }]
+  };
+
+  // 1. Admin creates a draft exam (staff can test-take draft exams before publishing)
+  const createRes = await practiceRooms(
+    new Request('https://mathcenter.example.com/api/admin/practice/exams', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        title: 'Đề THPTQG 2027 - Kiểm thử BĐH',
+        examCode: '09',
+        examType: 'thptqg',
+        examMode: 'full',
+        targetGrade: 12,
+        action: 'publish',
+        allowPartialStructure: true,
+        questions: [
+          { id: 'q1', section: 'part_1', type: 'single', prompt: '2 + 2 = ?', options: ['3', '4', '5', '6'], answer: 'B', points: 1 },
+          { id: 'q2', section: 'part_1', type: 'single', prompt: '3 + 3 = ?', options: ['5', '6', '7', '8'], answer: 'B', points: 1 }
+        ]
+      })
+    }),
+    '/api/admin/practice/exams',
+    { db, actor: adminActor }
+  );
+  assert.equal(createRes.status, 201);
+  const { examId } = await createRes.json();
+
+  // 2. Assistant completes 2 preview attempts (score 1/2 then 2/2)
+  const aStart1 = await practiceRooms(
+    new Request(`https://mathcenter.example.com/api/exams/${examId}/start`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ practiceMode: 'full', isPreview: true })
+    }),
+    `/api/exams/${examId}/start`,
+    { db, actor: assistantActor }
+  );
+  assert.equal(aStart1.status, 201);
+  const aAtt1 = await aStart1.json();
+  assert.equal(aAtt1.isPreview, true);
+
+  const aSub1 = await practiceRooms(
+    new Request(`https://mathcenter.example.com/api/exams/${examId}/submit`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ attemptId: aAtt1.attemptId, activeDeviceToken: aAtt1.activeDeviceToken, responses: { q1: 'B', q2: 'A' } })
+    }),
+    `/api/exams/${examId}/submit`,
+    { db, actor: assistantActor }
+  );
+  assert.equal(aSub1.status, 200);
+  const aSub1Data = await aSub1.json();
+  assert.equal(aSub1Data.score, 1);
+  assert.equal(aSub1Data.max, 2);
+  assert.equal(aSub1Data.isPreview, true);
+  assert.equal(aSub1Data.history.length, 1);
+
+  const aStart2 = await practiceRooms(
+    new Request(`https://mathcenter.example.com/api/exams/${examId}/start`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ practiceMode: 'full', isPreview: true })
+    }),
+    `/api/exams/${examId}/start`,
+    { db, actor: assistantActor }
+  );
+  const aAtt2 = await aStart2.json();
+  const aSub2 = await practiceRooms(
+    new Request(`https://mathcenter.example.com/api/exams/${examId}/submit`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ attemptId: aAtt2.attemptId, activeDeviceToken: aAtt2.activeDeviceToken, responses: { q1: 'B', q2: 'B' } })
+    }),
+    `/api/exams/${examId}/submit`,
+    { db, actor: assistantActor }
+  );
+  assert.equal(aSub2.status, 200);
+  const aSub2Data = await aSub2.json();
+  assert.equal(aSub2Data.score, 2);
+  assert.equal(aSub2Data.history.length, 2);
+  assert.deepEqual(aSub2Data.history.map((h) => h.attemptNo), [1, 2]);
+
+  // 3. Teacher starts a preview attempt (leaves it in-progress first) then completes another after checking lobby
+  const tStart1 = await practiceRooms(
+    new Request(`https://mathcenter.example.com/api/exams/${examId}/start`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ practiceMode: 'full', isPreview: true })
+    }),
+    `/api/exams/${examId}/start`,
+    { db, actor: teacherActor }
+  );
+  assert.equal(tStart1.status, 201);
+  const tAtt1 = await tStart1.json();
+
+  // Check teacher lobby shows previewInProgressAttempt while student attemptCount stays 0
+  const teacherLobbyRes = await practiceRooms(
+    new Request('https://mathcenter.example.com/api/practice/rooms', { method: 'GET' }),
+    '/api/practice/rooms',
+    { db, actor: teacherActor }
+  );
+  const teacherLobby = await teacherLobbyRes.json();
+  assert.equal(teacherLobby.exams[0].attemptCount, 0, 'Preview attempts must never inflate student attemptCount');
+  assert.equal(teacherLobby.attemptsByExam[examId].inProgressAttempt, null);
+  assert.equal(teacherLobby.attemptsByExam[examId].previewInProgressAttempt.attemptId, tAtt1.attemptId);
+
+  // Teacher submits preview attempt
+  const tSub1 = await practiceRooms(
+    new Request(`https://mathcenter.example.com/api/exams/${examId}/submit`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ attemptId: tAtt1.attemptId, activeDeviceToken: tAtt1.activeDeviceToken, responses: { q1: 'B', q2: 'B' } })
+    }),
+    `/api/exams/${examId}/submit`,
+    { db, actor: teacherActor }
+  );
+  assert.equal(tSub1.status, 200);
+
+  // Check assistant lobby has previewHistory of length 2 and empty student history
+  const assistantLobbyRes = await practiceRooms(
+    new Request('https://mathcenter.example.com/api/practice/rooms', { method: 'GET' }),
+    '/api/practice/rooms',
+    { db, actor: assistantActor }
+  );
+  const assistantLobby = await assistantLobbyRes.json();
+  assert.equal(assistantLobby.attemptsByExam[examId].history.length, 0);
+  assert.equal(assistantLobby.attemptsByExam[examId].previewHistory.length, 2);
+  assert.deepEqual(assistantLobby.attemptsByExam[examId].previewHistory.map((h) => h.score), [1, 2]);
+
+  // 4. Admin opens class-results -> sees ALL 3 staff preview attempts, while student stats remain 0 submitted / 1 missing
+  const adminCrRes = await practiceRooms(
+    new Request(`https://mathcenter.example.com/api/practice/exams/${examId}/class-results`, { method: 'GET' }),
+    `/api/practice/exams/${examId}/class-results`,
+    { db, actor: adminActor }
+  );
+  assert.equal(adminCrRes.status, 200);
+  const adminCr = await adminCrRes.json();
+  assert.equal(adminCr.submitted.length, 0, 'Preview attempts must not appear in student submitted list');
+  assert.equal(adminCr.missing.length, 1);
+  assert.equal(adminCr.stats.submittedStudents, 0);
+  assert.equal(adminCr.stats.totalAttempts, 0);
+  assert.equal(adminCr.staffPreviews.length, 3);
+  const assistantRows = adminCr.staffPreviews.filter((p) => p.uid === 'assistant-1');
+  const teacherRows = adminCr.staffPreviews.filter((p) => p.uid === 'teacher-1');
+  assert.equal(assistantRows.length, 2);
+  assert.equal(assistantRows[0].roleLabel, 'Trợ giảng');
+  assert.equal(teacherRows.length, 1);
+  assert.equal(teacherRows[0].roleLabel, 'Giáo viên');
+  assert.equal(teacherRows[0].score, 2);
+
+  // 5. Admin & Teacher can open Assistant's preview attempt details; Assistant gets 403 on Teacher's preview; Student gets 403
+  for (const viewer of [adminActor, teacherActor]) {
+    const detRes = await practiceRooms(
+      new Request(`https://mathcenter.example.com/api/practice/exams/${examId}/attempts/${aAtt2.attemptId}`, { method: 'GET' }),
+      `/api/practice/exams/${examId}/attempts/${aAtt2.attemptId}`,
+      { db, actor: viewer }
+    );
+    assert.equal(detRes.status, 200);
+    const det = await detRes.json();
+    assert.equal(det.isPreview, true);
+    assert.equal(det.candidateName, 'Trợ giảng Lan');
+    assert.equal(det.candidateRoleLabel, 'Trợ giảng');
+    assert.equal(det.score, 2);
+    assert.equal(det.history.length, 2);
+  }
+
+  // Assistant's class-results only shows their own 2 preview attempts
+  const assistantCrRes = await practiceRooms(
+    new Request(`https://mathcenter.example.com/api/practice/exams/${examId}/class-results`, { method: 'GET' }),
+    `/api/practice/exams/${examId}/class-results`,
+    { db, actor: assistantActor }
+  );
+  assert.equal(assistantCrRes.status, 200);
+  const assistantCr = await assistantCrRes.json();
+  assert.equal(assistantCr.staffPreviews.length, 2);
+  assert.ok(assistantCr.staffPreviews.every((p) => p.uid === 'assistant-1'));
+
+  // Assistant cannot inspect Teacher's preview attempt
+  await assert.rejects(
+    practiceRooms(
+      new Request(`https://mathcenter.example.com/api/practice/exams/${examId}/attempts/${tAtt1.attemptId}`, { method: 'GET' }),
+      `/api/practice/exams/${examId}/attempts/${tAtt1.attemptId}`,
+      { db, actor: assistantActor }
+    ),
+    (err) => err?.status === 403
+  );
+
+  // Student cannot inspect any preview attempt or class-results
+  await assert.rejects(
+    practiceRooms(
+      new Request(`https://mathcenter.example.com/api/practice/exams/${examId}/attempts/${aAtt1.attemptId}`, { method: 'GET' }),
+      `/api/practice/exams/${examId}/attempts/${aAtt1.attemptId}`,
+      { db, actor: studentActor }
+    ),
+    (err) => err?.status === 403
+  );
+  await assert.rejects(
+    practiceRooms(
+      new Request(`https://mathcenter.example.com/api/practice/exams/${examId}/class-results`, { method: 'GET' }),
+      `/api/practice/exams/${examId}/class-results`,
+      { db, actor: studentActor }
+    ),
+    (err) => err?.status === 403
+  );
+});
+
+test('Scheduled exam release & close lifecycle: student hiding/blocking, expiresAt clamping, past result access, releaseNow/reopenNow', async () => {
+  const db = createInMemoryPracticeDb({
+    classes: [{ id: 'class-12a', name: 'Lớp 12A', grade: 12, school_year_id: 'year-2026-2027', archived: false }],
+    accounts: [
+      { uid: 'admin-1', display_name: 'Giáo viên phụ trách', status: 'active', roles: ['admin'] },
+      { uid: 'student-1', display_name: 'Học sinh An', student_code: 'HS1201', status: 'active', roles: ['student'] }
+    ],
+    memberships: [
+      { class_id: 'class-12a', uid: 'student-1', member_role: 'student', status: 'active' }
+    ]
+  });
+
+  const adminActor = { uid: 'admin-1', name: 'Giáo viên phụ trách', status: 'active', roles: ['admin'], memberships: [] };
+  const studentActor = {
+    uid: 'student-1',
+    name: 'Học sinh An',
+    student_code: 'HS1201',
+    status: 'active',
+    roles: ['student'],
+    memberships: [{ class_id: 'class-12a', uid: 'student-1', member_role: 'student', status: 'active' }]
+  };
+
+  const now = Date.now();
+  const futureOpen = now + 2 * 60 * 60 * 1000;
+  const futureClose = now + 4 * 60 * 60 * 1000;
+
+  // 1. Reject invalid schedule (closesAt <= opensAt)
+  await assert.rejects(
+    practiceRooms(
+      new Request('https://mathcenter.example.com/api/admin/practice/exams', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          title: 'Đề lỗi lịch',
+          examCode: '71',
+          examType: 'thptqg',
+          examMode: 'full',
+          targetGrade: 12,
+          action: 'publish',
+          allowPartialStructure: true,
+          scheduledOpensAt: futureClose,
+          scheduledClosesAt: futureOpen,
+          questions: [
+            { id: 'q1', section: 'part_1', type: 'single', prompt: '1 + 1 = ?', options: ['1', '2', '3', '4'], answer: 'B', points: 1 }
+          ]
+        })
+      }),
+      '/api/admin/practice/exams',
+      { db, actor: adminActor }
+    ),
+    (err) => err?.status === 400
+  );
+
+  // 2. Publish exam with future scheduledOpensAt & scheduledClosesAt
+  const createRes = await practiceRooms(
+    new Request('https://mathcenter.example.com/api/admin/practice/exams', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        title: 'Đề hẹn giờ mở đóng',
+        examCode: '72',
+        examType: 'thptqg',
+        examMode: 'full',
+        targetGrade: 12,
+        action: 'publish',
+        allowPartialStructure: true,
+        scheduledOpensAt: futureOpen,
+        scheduledClosesAt: futureClose,
+        questions: [
+          { id: 'q1', section: 'part_1', type: 'single', prompt: '1 + 1 = ?', options: ['1', '2', '3', '4'], answer: 'B', points: 1 }
+        ]
+      })
+    }),
+    '/api/admin/practice/exams',
+    { db, actor: adminActor }
+  );
+  assert.equal(createRes.status, 201);
+  const { examId } = await createRes.json();
+
+  // 3. Student cannot see unreleased exam in /api/practice/rooms and gets 403 on /start & isStudentAllowedExam
+  const stuRoomsBefore = await (await practiceRooms(
+    new Request('https://mathcenter.example.com/api/practice/rooms', { method: 'GET' }),
+    '/api/practice/rooms',
+    { db, actor: studentActor }
+  )).json();
+  assert.equal(typeof stuRoomsBefore.serverNow, 'number');
+  assert.equal(stuRoomsBefore.exams.some((e) => e.id === examId), false);
+
+  await assert.rejects(
+    practiceRooms(
+      new Request(`https://mathcenter.example.com/api/exams/${examId}/start`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ practiceMode: 'full' })
+      }),
+      `/api/exams/${examId}/start`,
+      { db, actor: studentActor }
+    ),
+    (err) => err?.status === 403
+  );
+
+  assert.equal(
+    isExamUnreleasedForStudent({ status: 'published', scheduled_opens_at: futureOpen }, now),
+    true
+  );
+  assert.equal(
+    isStudentAllowedExam(
+      { isStaff: false, allowedGrades: new Set([12]), activeSchoolYearId: 'year-2026-2027' },
+      { id: examId, status: 'published', target_grade: 12, school_year_id: 'year-2026-2027', scheduled_opens_at: futureOpen },
+      new Set(),
+      now
+    ),
+    false
+  );
+
+  // 4. Staff sees scheduled exam with isScheduledPending=true and can preview-start
+  const staffRoomsBefore = await (await practiceRooms(
+    new Request('https://mathcenter.example.com/api/practice/rooms', { method: 'GET' }),
+    '/api/practice/rooms',
+    { db, actor: adminActor }
+  )).json();
+  const staffExamBefore = staffRoomsBefore.exams.find((e) => e.id === examId);
+  assert.ok(staffExamBefore);
+  assert.equal(staffExamBefore.isScheduledPending, true);
+  assert.equal(staffExamBefore.isClosed, false);
+  assert.equal(staffExamBefore.scheduledOpensAt, futureOpen);
+  assert.equal(staffExamBefore.scheduledClosesAt, futureClose);
+
+  const staffPreviewStart = await practiceRooms(
+    new Request(`https://mathcenter.example.com/api/exams/${examId}/start`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ practiceMode: 'full', isPreview: true })
+    }),
+    `/api/exams/${examId}/start`,
+    { db, actor: adminActor }
+  );
+  assert.equal(staffPreviewStart.status, 201);
+
+  // 5. Update schedule so exam is open now and closes in 5 minutes -> student can start & expiresAt is clamped
+  const closeIn5Min = Date.now() + 5 * 60 * 1000;
+  const openRes = await practiceRooms(
+    new Request('https://mathcenter.example.com/api/admin/practice/exams', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        action: 'update_schedule',
+        examId,
+        scheduledOpensAt: Date.now() - 60_000,
+        scheduledClosesAt: closeIn5Min
+      })
+    }),
+    '/api/admin/practice/exams',
+    { db, actor: adminActor }
+  );
+  assert.equal(openRes.status, 200);
+
+  const stuRoomsOpen = await (await practiceRooms(
+    new Request('https://mathcenter.example.com/api/practice/rooms', { method: 'GET' }),
+    '/api/practice/rooms',
+    { db, actor: studentActor }
+  )).json();
+  const stuExamOpen = stuRoomsOpen.exams.find((e) => e.id === examId);
+  assert.ok(stuExamOpen);
+  assert.equal(stuExamOpen.isScheduledPending, false);
+  assert.equal(stuExamOpen.isClosed, false);
+
+  const stuStartRes = await practiceRooms(
+    new Request(`https://mathcenter.example.com/api/exams/${examId}/start`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ practiceMode: 'full' })
+    }),
+    `/api/exams/${examId}/start`,
+    { db, actor: studentActor }
+  );
+  assert.equal(stuStartRes.status, 201);
+  const stuAtt = await stuStartRes.json();
+  assert.ok(stuAtt.expiresAt <= closeIn5Min, `Expected expiresAt (${stuAtt.expiresAt}) <= scheduledClosesAt (${closeIn5Min})`);
+
+  const stuSubRes = await practiceRooms(
+    new Request(`https://mathcenter.example.com/api/exams/${examId}/submit`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ attemptId: stuAtt.attemptId, activeDeviceToken: stuAtt.activeDeviceToken, responses: { q1: 'B' } })
+    }),
+    `/api/exams/${examId}/submit`,
+    { db, actor: studentActor }
+  );
+  assert.equal(stuSubRes.status, 200);
+
+  // 6. Close exam via update_schedule -> student cannot start new attempt (403) but CAN view past result (200)
+  const closedAt = Date.now() - 10_000;
+  const closeRes = await practiceRooms(
+    new Request('https://mathcenter.example.com/api/admin/practice/exams', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        action: 'update_schedule',
+        examId,
+        scheduledOpensAt: Date.now() - 600_000,
+        scheduledClosesAt: closedAt
+      })
+    }),
+    '/api/admin/practice/exams',
+    { db, actor: adminActor }
+  );
+  assert.equal(closeRes.status, 200);
+  assert.equal(isExamClosedForStudent({ status: 'published', scheduled_closes_at: closedAt }, Date.now()), true);
+
+  const stuRoomsClosed = await (await practiceRooms(
+    new Request('https://mathcenter.example.com/api/practice/rooms', { method: 'GET' }),
+    '/api/practice/rooms',
+    { db, actor: studentActor }
+  )).json();
+  const stuExamClosed = stuRoomsClosed.exams.find((e) => e.id === examId);
+  assert.ok(stuExamClosed);
+  assert.equal(stuExamClosed.isClosed, true);
+
+  await assert.rejects(
+    practiceRooms(
+      new Request(`https://mathcenter.example.com/api/exams/${examId}/start`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ practiceMode: 'full' })
+      }),
+      `/api/exams/${examId}/start`,
+      { db, actor: studentActor }
+    ),
+    (err) => err?.status === 403
+  );
+
+  // Past attempt result remains accessible to student
+  const pastResultRes = await practiceRooms(
+    new Request(`https://mathcenter.example.com/api/practice/exams/${examId}/attempts/${stuAtt.attemptId}`, { method: 'GET' }),
+    `/api/practice/exams/${examId}/attempts/${stuAtt.attemptId}`,
+    { db, actor: studentActor }
+  );
+  assert.equal(pastResultRes.status, 200);
+
+  // 7. reopenNow clears scheduledClosesAt, and releaseNow clears future scheduledOpensAt
+  const reopenRes = await practiceRooms(
+    new Request('https://mathcenter.example.com/api/admin/practice/exams', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ action: 'change_status', examId, status: 'published', reopenNow: true })
+    }),
+    '/api/admin/practice/exams',
+    { db, actor: adminActor }
+  );
+  assert.equal(reopenRes.status, 200);
+  const reopenData = await reopenRes.json();
+  assert.equal(reopenData.scheduledClosesAt, null);
+
+  await practiceRooms(
+    new Request('https://mathcenter.example.com/api/admin/practice/exams', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ action: 'update_schedule', examId, scheduledOpensAt: Date.now() + 3_600_000, scheduledClosesAt: null })
+    }),
+    '/api/admin/practice/exams',
+    { db, actor: adminActor }
+  );
+  const releaseNowRes = await practiceRooms(
+    new Request('https://mathcenter.example.com/api/admin/practice/exams', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ action: 'change_status', examId, status: 'published', releaseNow: true })
+    }),
+    '/api/admin/practice/exams',
+    { db, actor: adminActor }
+  );
+  assert.equal(releaseNowRes.status, 200);
+  const releaseNowData = await releaseNowRes.json();
+  assert.equal(releaseNowData.scheduledOpensAt, null);
+});
+
+test('Bulk delete exams: atomic RBAC pre-check blocks partial deletion and authorized batch deletes selected exams only', async () => {
+  const db = createInMemoryPracticeDb({
+    classes: [
+      { id: 'class-12a', name: 'Lớp 12A', grade: 12, school_year_id: 'year-2026-2027', archived: false },
+      { id: 'class-10a', name: 'Lớp 10A', grade: 10, school_year_id: 'year-2026-2027', archived: false }
+    ],
+    accounts: [
+      { uid: 'admin-1', display_name: 'Giáo viên phụ trách', status: 'active', roles: ['admin'] },
+      { uid: 'assistant-12', display_name: 'Trợ giảng 12', status: 'active', roles: ['assistant'] }
+    ],
+    memberships: [
+      { class_id: 'class-12a', uid: 'assistant-12', member_role: 'assistant', status: 'active', permissions: ['practice.manage'] }
+    ]
+  });
+
+  const adminActor = { uid: 'admin-1', name: 'Giáo viên phụ trách', status: 'active', roles: ['admin'], memberships: [] };
+  const assistant12Actor = {
+    uid: 'assistant-12',
+    name: 'Trợ giảng 12',
+    status: 'active',
+    roles: ['assistant'],
+    memberships: [{ class_id: 'class-12a', uid: 'assistant-12', member_role: 'assistant', status: 'active', permissions: ['practice.manage'] }]
+  };
+
+  async function createExam(code, targetGrade) {
+    const res = await practiceRooms(
+      new Request('https://mathcenter.example.com/api/admin/practice/exams', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          title: `Đề Bulk ${code}`,
+          examCode: code,
+          examType: 'thptqg',
+          examMode: 'full',
+          targetGrade,
+          action: 'publish',
+          allowPartialStructure: true,
+          questions: [
+            { id: `q_${code}`, section: 'part_1', type: 'single', prompt: '2 + 2 = ?', options: ['3', '4', '5', '6'], answer: 'B', points: 1 }
+          ]
+        })
+      }),
+      '/api/admin/practice/exams',
+      { db, actor: adminActor }
+    );
+    assert.equal(res.status, 201);
+    return (await res.json()).examId;
+  }
+
+  const exam12A = await createExam('81', 12);
+  const exam12B = await createExam('82', 12);
+  const exam10A = await createExam('83', 10);
+
+  // 1. Empty array rejected with 400
+  await assert.rejects(
+    practiceRooms(
+      new Request('https://mathcenter.example.com/api/admin/practice/exams', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ action: 'bulk_delete_exams', examIds: [] })
+      }),
+      '/api/admin/practice/exams',
+      { db, actor: adminActor }
+    ),
+    (err) => err?.status === 400
+  );
+
+  // 2. Assistant managing only Grade 12 tries to delete [exam12A, exam10A] -> 403 and ZERO exams deleted
+  await assert.rejects(
+    practiceRooms(
+      new Request('https://mathcenter.example.com/api/admin/practice/exams', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ action: 'bulk_delete_exams', examIds: [exam12A, exam10A] })
+      }),
+      '/api/admin/practice/exams',
+      { db, actor: assistant12Actor }
+    ),
+    (err) => err?.status === 403
+  );
+  assert.equal(db.tables.mc_exams.length, 3, 'Atomic RBAC pre-check must not delete any exam on 403');
+
+  // 3. Admin bulk deletes [exam12A, exam12B] -> 2 deleted, exam10A untouched
+  const delRes = await practiceRooms(
+    new Request('https://mathcenter.example.com/api/admin/practice/exams', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ action: 'bulk_delete_exams', examIds: [exam12A, exam12B] })
+    }),
+    '/api/admin/practice/exams',
+    { db, actor: adminActor }
+  );
+  assert.equal(delRes.status, 200);
+  const delData = await delRes.json();
+  assert.equal(delData.deletedCount, 2);
+  assert.deepEqual(delData.deletedExamIds.sort(), [exam12A, exam12B].sort());
+  assert.deepEqual(db.tables.mc_exams.map((e) => e.id), [exam10A]);
+});
+
 
 
 

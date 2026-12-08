@@ -5,7 +5,7 @@ export const signInWithRedirect=signInWithPopup; export const getRedirectResult=
 
 // Included only in the loopback UI fixture bundle.
 if (typeof location !== 'undefined' && location.origin === 'http://127.0.0.1:5181') {
-  const uid = sessionStorage.getItem('example.test.roleAuditUid');
+  const uid = sessionStorage.getItem('mc.test.roleAuditUid');
   if (/^audit-(admin|teacher|assistant|student|parent)$/.test(uid || '')) {
     auth.currentUser = {...user, uid};
   }

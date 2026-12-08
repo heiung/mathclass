@@ -44,7 +44,7 @@ function fileName(value) {
   return value.trim();
 }
 
-export function createGoogleDrive({accessToken, ownerEmail = 'admin@example.com', fetchImpl = fetch}) {
+export function createGoogleDrive({accessToken, fetchImpl = fetch}) {
   if (typeof accessToken !== 'string' || !/^[\x21-\x7e]{1,4096}$/.test(accessToken)) throw new DriveError('invalid_token');
   let verifiedOwner = false;
   async function request(path, options = {}) {
@@ -67,7 +67,7 @@ export function createGoogleDrive({accessToken, ownerEmail = 'admin@example.com'
     async verifyOwner() {
       verifiedOwner = false;
       const result = await json('/drive/v3/about?fields=user%28emailAddress%29');
-      if (typeof result?.user?.emailAddress !== 'string' || result.user.emailAddress.toLowerCase() !== String(ownerEmail || 'admin@example.com').trim().toLowerCase()) throw new DriveError('wrong_account');
+      if (typeof result?.user?.emailAddress !== 'string' || result.user.emailAddress.toLowerCase() !== 'admin@example.com') throw new DriveError('wrong_account');
       verifiedOwner = true;
     },
     async reserveIds(count) {

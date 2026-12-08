@@ -16,8 +16,8 @@ import {
 } from './youtube-connect-core.mjs';
 import { createGoogleYoutube, YoutubeError } from '../worker/youtube.mjs';
 
-const accountId = process.env.CLOUDFLARE_ACCOUNT_ID || '';
-const project = process.env.CLOUDFLARE_PAGES_PROJECT || 'mathclass-api';
+const accountId = (process.env.CLOUDFLARE_ACCOUNT_ID || '');
+const project = 'mc-api';
 const secretNames = [
   'GOOGLE_YOUTUBE_CLIENT_ID',
   'GOOGLE_YOUTUBE_CLIENT_SECRET',

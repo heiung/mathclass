@@ -1,3 +1,4 @@
+-- Copyright (c) 2026 HeiuNG. All Rights Reserved.
 -- Temporary fixtures only: run after migration 015 in a transaction, then rollback.
 insert into public.mc_school_years(id,name,starts_on,ends_on) values
  ('__code_2026','Kiểm tra 2026','2026-09-01','2027-08-31'),

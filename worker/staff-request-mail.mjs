@@ -5,7 +5,7 @@ import templates from '../server/domain/notification-templates.cjs';
 // The signed message is addressed only to the school's official administrator.
 export async function notifyStaffRequest(env,account,role,fetchImpl=globalThis.fetch){
  const eventId='staff_'+createHash('sha256').update(account.uid+'\n'+role).digest('hex');
- const email=String(env?.ADMIN_EMAIL||'admin@example.com').trim(),timestamp=Date.now(),nonce=randomBytes(16).toString('hex');
+ const email='admin@example.com',timestamp=Date.now(),nonce=randomBytes(16).toString('hex');
  const label=role==='teacher'?'Giáo viên':'Trợ giảng';
  const mail=templates.renderNotification('staff_request',{role_label:label,full_name:account.display_name,user_email:account.email});
  const payload=JSON.stringify({email,eventId,...mail});

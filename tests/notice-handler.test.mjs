@@ -269,7 +269,7 @@ test('POST /read and GET /reads track student, parent, and staff confirmations c
   const assistant = {uid: 'asst1', status: 'active', roles: ['assistant'], memberships: [{class_id: 'class-a', member_role: 'assistant', permissions: []}], childMemberships: []};
 
   f.tables.mc_accounts.push(
-    {uid: admin.uid, display_name: 'GV. Nguyễn Minh Anh', status: 'active', roles: ['admin']},
+    {uid: admin.uid, display_name: 'Giáo viên phụ trách', status: 'active', roles: ['admin']},
     {uid: teacher.uid, display_name: 'Thầy Nam', status: 'active', roles: ['teacher']},
     {uid: student2.uid, display_name: 'An Nguyễn', status: 'active', roles: ['student'], student_code: '2026001'},
     {uid: parent.uid, display_name: 'Phụ huynh Minh', status: 'active', roles: ['parent']},

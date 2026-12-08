@@ -387,7 +387,7 @@ async function auditScreen(page, label) {
 
           await selectAdminTab('.admin-subnav-select-wrap', /Đội ngũ giảng dạy/);
           await page.waitForTimeout(40);
-          const teacherRows = await page.locator('#admin-subpanel-staff tbody tr', {hasText: 'GV. Nguyễn Minh Anh'}).count();
+          const teacherRows = await page.locator('#admin-subpanel-staff tbody tr', {hasText: 'Giáo viên phụ trách'}).count();
           assert.equal(teacherRows, 1, `admin-memberships-staff@${vw}x${vh}: teacher must appear once, got ${teacherRows}`);
           await auditScreen(page, `page-admin-memberships-staff@${vw}x${vh}`);
           checks++;

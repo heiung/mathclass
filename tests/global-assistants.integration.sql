@@ -1,3 +1,4 @@
+-- Copyright (c) 2026 HeiuNG. All Rights Reserved.
 -- Insert the pre-migration fixtures, then run migration 017 without BEGIN/COMMIT,
 -- then run the post-migration assertions, all in one transaction and ROLLBACK.
 -- PRE-MIGRATION

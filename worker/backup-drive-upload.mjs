@@ -17,7 +17,7 @@ function sessionUrl(value){
  if(url.origin!==origin||url.username||url.password||url.hash||url.pathname!=='/upload/drive/v3/files'||url.searchParams.getAll('uploadType').length!==1||url.searchParams.get('uploadType')!=='resumable'||url.searchParams.getAll('upload_id').length!==1||!url.searchParams.get('upload_id'))throw new BackupDriveError('invalid_session');
  return url.href;
 }
-export function createBackupDriveUpload({accessToken,ownerEmail='admin@example.com',fetchImpl=fetch}){
+export function createBackupDriveUpload({accessToken,fetchImpl=fetch}){
  if(typeof accessToken!=='string'||!/^[\x21-\x7e]{1,4096}$/.test(accessToken))throw new BackupDriveError('invalid_token');
  async function send(url,options={}){
   try{return await fetchImpl(url,{...options,headers:{...options.headers,authorization:`Bearer ${accessToken}`},redirect:'manual'});}catch{throw new BackupDriveError('network');}
@@ -27,7 +27,7 @@ export function createBackupDriveUpload({accessToken,ownerEmail='admin@example.c
   const owner=await send(`${origin}/drive/v3/about?fields=user%28emailAddress%29`);
   if(!owner.ok)throw new BackupDriveError('authorization');
   const account=await json(owner);
-  if(account?.user?.emailAddress?.toLowerCase?.()!==String(ownerEmail||'admin@example.com').trim().toLowerCase())throw new BackupDriveError('wrong_account');
+  if(account?.user?.emailAddress?.toLowerCase?.()!=='admin@example.com')throw new BackupDriveError('wrong_account');
   const folder=await send(`${origin}/drive/v3/files/${parentId}?fields=id%2CmimeType%2Ctrashed%2Cshared%2CownedByMe`);
   if(!folder.ok)throw new BackupDriveError('folder_unavailable');
   const f=await json(folder);

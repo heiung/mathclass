@@ -130,8 +130,65 @@ export function parseForumMath(input, maxFormulas = 60) {
   return parts;
 }
 
+export function sanitizeLegacyForumLatex(latex) {
+  let expr = String(latex ?? '');
+  if (
+    !expr ||
+    (!expr.includes('\\overrightarrow') &&
+      !expr.includes('\\longrightarrow') &&
+      !expr.includes('\\vec{') &&
+      !expr.includes('\\overline{') &&
+      !expr.includes('\\widehat{'))
+  ) {
+    return expr;
+  }
+  for (let pass = 0; pass < 16; pass++) {
+    const prev = expr;
+    expr = expr
+      .replace(/\\(overrightarrow|vec|overline|widehat)\s*\{\s*\\\1\s*\{([^{}]*)\}\s*((?:\\longrightarrow\s*)*)\}/g, '\\$1{$2}')
+      .replace(/\\overrightarrow\s*\{([^{}]*)\\longrightarrow([^{}]*)\}/g, (_, a, b) => {
+        const cleaned = `${a} ${b}`.replace(/\\longrightarrow/g, '').replace(/\s+/g, ' ').trim();
+        return cleaned ? `\\overrightarrow{${cleaned}}` : '';
+      })
+      .replace(/\\overrightarrow\s*\{\s*\}/g, '')
+      .replace(/(?:\\longrightarrow\s*){2,}/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (expr === prev) break;
+  }
+  return expr;
+}
+
+export function sanitizeLegacyForumText(input) {
+  const text = String(input ?? '');
+  if (
+    !text ||
+    (!text.includes('\\overrightarrow') &&
+      !text.includes('\\longrightarrow') &&
+      !text.includes('\\vec{') &&
+      !text.includes('\\overline{') &&
+      !text.includes('\\widehat{'))
+  ) {
+    return text;
+  }
+  const parts = parseForumMath(text, Infinity);
+  let out = '';
+  for (const part of parts) {
+    if (part.type === 'text') {
+      out += part.value;
+    } else {
+      const cleaned = sanitizeLegacyForumLatex(part.latex);
+      const open = part.raw.startsWith('$$') ? '$$' : part.raw.startsWith('\\[') ? '\\[' : part.raw.startsWith('\\(') ? '\\(' : '$';
+      const close = open === '\\[' ? '\\]' : open === '\\(' ? '\\)' : open;
+      out += cleaned ? `${open}${cleaned}${close}` : '';
+    }
+  }
+  return out;
+}
+
 export function renderForumFormula(latex, display = false) {
-  return normalizeForumMathML(katex.renderToString(latex, {
+  const cleanLatex = sanitizeLegacyForumLatex(latex);
+  return normalizeForumMathML(katex.renderToString(cleanLatex, {
     displayMode: display, output: 'mathml', throwOnError: true,
     trust: false, maxSize: 10, maxExpand: 100, strict: 'ignore'
   }));

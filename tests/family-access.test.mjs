@@ -16,7 +16,7 @@ function createFamilyDb() {
       { uid: 'parent-1', display_name: 'Phụ huynh Lan', email: 'lan@example.test', contact_phone: '0901112233', status: 'active', roles: ['parent'], created_at: '2026-09-01T00:00:00Z' },
       { uid: 'child-1', display_name: 'Con Một', email: 'c1@example.test', status: 'active', roles: ['student'], student_code: 'HS001', created_at: '2026-09-01T00:00:00Z' },
       { uid: 'child-2', display_name: 'Con Hai', email: 'c2@example.test', status: 'active', roles: ['student'], student_code: 'HS002', created_at: '2026-09-01T00:00:00Z' },
-      { uid: 'teacher-a', display_name: 'GV. Nguyễn Minh Anh', email: 'gv@example.test', status: 'active', roles: ['teacher'] }
+      { uid: 'teacher-a', display_name: 'Giáo viên phụ trách', email: 'gv@example.test', status: 'active', roles: ['teacher'] }
     ],
     mc_parent_links: [
       { parent_uid: 'parent-1', student_uid: 'child-1', status: 'active' },

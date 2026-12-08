@@ -714,7 +714,7 @@ test('createDriveVideoLectureElement controls YouTube embeds through the custom 
     assert.match(visibleQualities[0].querySelector('.gdv-settings-item-label').textContent, /^Tự động \(1080p\)$/);
 
     // Dispose cleans up iframe & state cleanly
-    panel._ltchDisposeVideo();
+    panel._mcDisposeVideo();
     assert.equal(panel.classList.contains('is-youtube-mode'), false);
     assert.equal(panel.querySelector('.yt-video-frame'), null);
   } finally {
@@ -758,7 +758,7 @@ test('createDriveVideoLectureElement hides fake caption languages when video has
     panel.dispatchEvent({ type: 'keydown', key: 'c', defaultPrevented: false, preventDefault() {} });
     assert.equal(iframe.postedMessages.some(m => m.msg.func === 'loadModule'), false);
 
-    panel._ltchDisposeVideo();
+    panel._mcDisposeVideo();
   } finally {
     dom.restore();
   }
@@ -840,7 +840,7 @@ test('createDriveVideoLectureElement discovers real caption tracks via YouTube a
       captionPane.querySelectorAll('.gdv-settings-nav-row').some(r => r.querySelector('.gdv-settings-row-label')?.textContent === 'Dịch tự động')
     );
 
-    panel._ltchDisposeVideo();
+    panel._mcDisposeVideo();
   } finally {
     dom.restore();
   }

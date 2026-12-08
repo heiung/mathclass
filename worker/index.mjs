@@ -2,6 +2,10 @@
 import {createClient} from '@supabase/supabase-js';
 import {createHmac} from 'node:crypto';
 import {createSupabaseOtpStore,createSupabaseSessionStore,createSupabaseRateLimiter,invalidateSupabaseSessionCache} from './supabase-stores.mjs';
+import {createD1OtpStore,createD1SessionStore,invalidateD1SessionCache} from './d1-stores.mjs';
+import {createD1RateLimiter} from './d1-rate-limit.mjs';
+import {createHybridDb} from './d1-practice-store.mjs';
+import {scheduleCompactAttemptSync,ensureD1BackfilledFromSupabase} from './d1-supabase-sync.mjs';
 import {createFirebaseVerifier, invalidateFirebaseIdentityCache} from './firebase-identity.mjs';
 import {createSupabaseRepository,invalidateSupabaseActorCache} from './supabase-repository.mjs';
 import {readOverview} from './overview.mjs';
@@ -27,26 +31,23 @@ import {
   handleTelemetryHeartbeat
 } from './ops-telemetry.mjs';
 import { recordOpsUsageSample } from './ops-quotas.mjs';
+import { recordDurableConsent, syncSignupConsentToAccount } from './consent-evidence.mjs';
 import otpModule from '../server/domain/otp.cjs';
 import authModule from '../server/domain/auth-flow.cjs';
 import mailModule from '../server/integrations/apps-script-mail.cjs';
 import authErrorModule from '../server/domain/auth-error.cjs';
 const {AuthError}=authErrorModule;
 const {createOtpService}=otpModule,{createAuthFlow}=authModule,{sendOtpEmail}=mailModule;
-function parseHttpsOrigin(raw) {
- if (typeof raw !== 'string' || !raw.startsWith('https://')) return null;
- try {
-  const u = new URL(raw);
-  if (u.protocol !== 'https:' || u.username || u.password || u.pathname !== '/' || u.search || u.hash) return null;
-  return u.origin;
- } catch { return null; }
-}
 export function createWorker(dependencies={}){let mediaActive=0,healthCache=null;return {async fetch(request,env,ctx){
  const startedAt=Date.now();
  const path=new URL(request.url).pathname,origin=request.headers.get('origin');
- const allowed=parseHttpsOrigin(env.ALLOWED_ORIGIN);
+ const allowed=env.ALLOWED_ORIGIN==='https://mathcenter.example.com'?env.ALLOWED_ORIGIN:null;
  const reply=r=>withCors(r,allowed&&origin===allowed?allowed:null);
- const createBoundedDb=urlOrigin=>dependencies.db||createClient(urlOrigin,env.SUPABASE_SECRET,{auth:{persistSession:false,autoRefreshToken:false},global:{fetch:(input,init)=>fetch(input,{...init,signal:init?.signal||AbortSignal.timeout(20000)})}});
+ const d1=dependencies.d1||env?.MC_D1||env?.DB||null;
+ const createBoundedDb=urlOrigin=>{
+  const baseDb=dependencies.db||createClient(urlOrigin,env.SUPABASE_SECRET,{auth:{persistSession:false,autoRefreshToken:false},global:{fetch:(input,init)=>fetch(input,{...init,signal:init?.signal||AbortSignal.timeout(20000)})}});
+  return d1?createHybridDb(baseDb,d1,{onSubmittedAttempt:()=>scheduleCompactAttemptSync(d1,baseDb,ctx)}):baseDb;
+ };
  let auditDb=dependencies.db||null;
  const auditContext={actor:null,uid:null,email:'',name:'',role:'',sessionId:null,overrideAction:'',overrideSummary:'',rawBody:null,meta:{}};
  const captureAuditBody=async()=>{
@@ -100,20 +101,34 @@ export function createWorker(dependencies={}){let mediaActive=0,healthCache=null
  };
  try{
   if(path==='/api/health'&&request.method==='GET'){
-   const configured=Boolean(allowed&&Boolean(parseHttpsOrigin(env.SUPABASE_URL))&&env.SUPABASE_SECRET&&env.MAIL_SECRET?.length>=32&&env.MAIL_ENDPOINT&&env.FIREBASE_API_KEY);
-   let database='not_configured';
+   const configured=Boolean(allowed&&env.SUPABASE_URL==='https://demoprojectref000001.supabase.co'&&env.SUPABASE_SECRET&&env.MAIL_SECRET?.length>=32&&env.MAIL_ENDPOINT&&env.FIREBASE_API_KEY);
+   let database='not_configured',d1Status=d1?'unavailable':'not_configured';
    if(configured){
     if(!healthCache||healthCache.until<=Date.now()){
-     const check=(async()=>{try{
-      const healthDb=dependencies.db||createClient(env.SUPABASE_URL,env.SUPABASE_SECRET,{auth:{persistSession:false,autoRefreshToken:false},global:{fetch:(input,init)=>fetch(input,{...init,signal:AbortSignal.timeout(3000)})}});
-      const result=await healthDb.from('mc_accounts').select('uid').limit(1);
-      return result.error?'unavailable':'ok';
-     }catch{return 'unavailable';}})();
+     const check=(async()=>{
+      const healthDb=dependencies.db||createClient(env.SUPABASE_URL,env.SUPABASE_SECRET,{auth:{persistSession:false,autoRefreshToken:false},global:{fetch:(input,init)=>fetch(input,{...init,signal:AbortSignal.timeout(8000)})}});
+      const [dbCheck,d1Check]=await Promise.all([
+       (async()=>{try{
+        const result=await healthDb.from('mc_accounts').select('uid').limit(1);
+        return result.error?'unavailable':'ok';
+       }catch{return 'unavailable';}})(),
+       d1?(async()=>{try{
+        await d1.prepare('SELECT 1 AS ok').first();
+        return 'ok';
+       }catch{return 'unavailable';}})():Promise.resolve('not_configured')
+      ]);
+      if(d1&&!dependencies.db&&dbCheck==='ok'&&d1Check==='ok'){
+       await ensureD1BackfilledFromSupabase(d1,healthDb).catch(()=>{});
+      }
+      return {database:dbCheck,d1:d1Check};
+     })();
      healthCache={until:Date.now()+30000,check};
     }
-    database=await healthCache.check;
+    const hc=await healthCache.check;
+    database=hc.database;
+    d1Status=hc.d1;
    }
-   return reply(json({ok:true,version:'school-schedule-20261101',configured,ready:configured&&database==='ok',checks:{database,firebase:'not_checked',mail:'not_checked',drive:'not_checked'}}));
+   return reply(json({ok:true,version:'school-schedule-20261101',configured,ready:configured&&database==='ok'&&(!d1||d1Status==='ok'),checks:{database,d1:d1Status,firebase:'not_checked',mail:'not_checked',drive:'not_checked'}}));
   }
   if(request.method==='OPTIONS'){
    demand(origin===allowed&&allowed&&path.startsWith('/api/'),403);
@@ -124,13 +139,13 @@ export function createWorker(dependencies={}){let mediaActive=0,healthCache=null
   }
   if(path==='/api/internal/lesson-reminders'){
    const tick=await verifyReminderTick(request,env.MAIL_SECRET);
-   demand(allowed&&Boolean(parseHttpsOrigin(env.SUPABASE_URL))&&env.SUPABASE_SECRET&&env.MAIL_ENDPOINT,503,'Dịch vụ chưa được cấu hình.');
+   demand(allowed&&env.SUPABASE_URL==='https://demoprojectref000001.supabase.co'&&env.SUPABASE_SECRET&&env.MAIL_ENDPOINT,503,'Dịch vụ chưa được cấu hình.');
    const db=createBoundedDb(env.SUPABASE_URL);
    return reply(json(await runLessonReminders(db,env,tick)));
   }
   if(path==='/api/internal/attendance-mail'){
    const jobs=await verifyAttendanceMailRequest(request,env.MAIL_SECRET);
-   demand(allowed&&Boolean(parseHttpsOrigin(env.SUPABASE_URL))&&env.SUPABASE_SECRET,503);
+   demand(allowed&&env.SUPABASE_URL==='https://demoprojectref000001.supabase.co'&&env.SUPABASE_SECRET,503);
    const db=createBoundedDb(env.SUPABASE_URL);
    const results=await Promise.allSettled(jobs.map(job=>resolveAttendanceMail(db,job)));
    return reply(json({items:results.map((result,index)=>({
@@ -140,7 +155,7 @@ export function createWorker(dependencies={}){let mediaActive=0,healthCache=null
   const isProdRuntime = !dependencies.db;
   if(isNoticeMediaPath(path)){
    assertEmbeddedMediaRequest(request,allowed,{kind:'any',requireBrowserContext:isProdRuntime});
-   demand(allowed && Boolean(parseHttpsOrigin(env.SUPABASE_URL)) && env.SUPABASE_SECRET,503);
+   demand(allowed && env.SUPABASE_URL==='https://demoprojectref000001.supabase.co' && env.SUPABASE_SECRET,503);
    const db=createBoundedDb(env.SUPABASE_URL);
    const noticeResp=reply(await noticeMedia(request,{db,env,requireSession:true,requireBrowserContext:isProdRuntime,cache:isProdRuntime,ctx}));
    if(noticeResp.ok&&String(noticeResp.headers.get('content-type')||'').startsWith('video/')){const h=new Headers(noticeResp.headers);h.set('cache-control','private, no-cache');return new Response(noticeResp.body,{status:noticeResp.status,headers:h});}
@@ -148,7 +163,7 @@ export function createWorker(dependencies={}){let mediaActive=0,healthCache=null
   }
   if(path==='/api/practice-media'){
    assertEmbeddedMediaRequest(request,allowed,{kind:'image',requireBrowserContext:isProdRuntime});
-   demand(allowed && env.MAIL_SECRET?.length>=32 && Boolean(parseHttpsOrigin(env.SUPABASE_URL)) && env.SUPABASE_SECRET,503);
+   demand(allowed && env.MAIL_SECRET?.length>=32 && env.SUPABASE_URL==='https://demoprojectref000001.supabase.co' && env.SUPABASE_SECRET,503);
    const db=createBoundedDb(env.SUPABASE_URL);
    const mediaResp=reply(await practiceMedia(request,{db,env,openDrive:dependencies.openDrive,requireSession:true,cache:isProdRuntime,ctx}));
    if(mediaResp.ok){const h=new Headers(mediaResp.headers);h.set('cache-control','private, no-cache');return new Response(mediaResp.body,{status:mediaResp.status,headers:h});}
@@ -156,7 +171,7 @@ export function createWorker(dependencies={}){let mediaActive=0,healthCache=null
   }
   if(isVideoMediaPath(path)){
    assertEmbeddedMediaRequest(request,allowed,{kind:'video',requireBrowserContext:isProdRuntime});
-   demand(allowed && env.MAIL_SECRET?.length>=32 && Boolean(parseHttpsOrigin(env.SUPABASE_URL)) && env.SUPABASE_SECRET,503);
+   demand(allowed && env.MAIL_SECRET?.length>=32 && env.SUPABASE_URL==='https://demoprojectref000001.supabase.co' && env.SUPABASE_SECRET,503);
    const db=createBoundedDb(env.SUPABASE_URL);
    const videoResp=reply(await videoMedia(request,{db,env,openDrive:dependencies.openDrive,requireSession:true,cache:isProdRuntime,ctx}));
    if(videoResp.ok){const h=new Headers(videoResp.headers);h.set('cache-control','private, no-cache');return new Response(videoResp.body,{status:videoResp.status,headers:h});}
@@ -165,34 +180,52 @@ export function createWorker(dependencies={}){let mediaActive=0,healthCache=null
   demand(origin===allowed&&allowed,403,'Nguồn yêu cầu không hợp lệ.');demand(['GET','POST'].includes(request.method),405);
   demand(!isDownloaderUserAgent(request.headers.get('user-agent')||''),403,'Không hỗ trợ trình quản lý tải xuống hoặc công cụ tự động.');
   if(!env.SUPABASE_URL||!env.SUPABASE_SECRET||env.MAIL_SECRET?.length<32||!env.MAIL_SECRET||!env.MAIL_ENDPOINT||!env.FIREBASE_API_KEY) return reply(json({error:'Dịch vụ chưa được cấu hình.'},503));
-  const supabaseOrigin=parseHttpsOrigin(env.SUPABASE_URL);demand(supabaseOrigin,503);const url=new URL(supabaseOrigin);
-  const enableReadCache=!dependencies.db;
-  const db=createBoundedDb(url.origin),repo=createSupabaseRepository(db,{cache:enableReadCache,adminEmail:env.ADMIN_EMAIL});
+  const url=new URL(env.SUPABASE_URL);demand(url.origin==='https://demoprojectref000001.supabase.co'&&url.pathname==='/'&&!url.search&&!url.hash,503);
+  const enableReadCache=!dependencies.db||Boolean(dependencies.enableCache);
+  const db=createBoundedDb(url.origin),repo=createSupabaseRepository(db,{cache:enableReadCache,cacheMaxEntries:5000,cacheTtlMs:60_000});
   auditDb=db;
-  const verify=dependencies.verify||createFirebaseVerifier({projectId:env.FIREBASE_PROJECT_ID||'your-firebase-project-id',apiKey:env.FIREBASE_API_KEY});
-  const limit=createSupabaseRateLimiter(db);
+  const verify=dependencies.verify||createFirebaseVerifier({projectId:'mathcenter',apiKey:env.FIREBASE_API_KEY,cacheMaxEntries:5000,cacheTtlMs:300_000});
+  const limit=d1?createD1RateLimiter(d1):createSupabaseRateLimiter(db);
   // Separate purpose-specific key material from the mail signing key.
   const otpKey=createHmac('sha256',env.MAIL_SECRET).update('mc:otp-digest:v1').digest('base64url');
   // Google enforces the account's email quota; per-user/IP anti-abuse limits remain below.
-  const otp=createOtpService({store:createSupabaseOtpStore(db),secret:otpKey,send:({email,code})=>sendOtpEmail({email,code,endpoint:env.MAIL_ENDPOINT,secret:env.MAIL_SECRET})});
+  const otpStore=d1?createD1OtpStore(d1):createSupabaseOtpStore(db);
+  const sessionStore=d1
+   ?createD1SessionStore(d1,{cache:enableReadCache,cacheMaxEntries:5000,cacheTtlMs:60_000})
+   :createSupabaseSessionStore(db,{cache:enableReadCache,cacheMaxEntries:5000,cacheTtlMs:60_000});
+  const otp=createOtpService({store:otpStore,secret:otpKey,send:({email,code})=>sendOtpEmail({email,code,endpoint:env.MAIL_ENDPOINT,secret:env.MAIL_SECRET})});
   const auth=createAuthFlow({
    otp,
-   sessions:createSupabaseSessionStore(db,{cache:enableReadCache}),
+   sessions:sessionStore,
    verifyIdentity:verify,
    onVerified:user=>repo.ensureAccount(user),
    canSkipOtp:async user=>user.signInProvider==='google.com'&&user.emailVerified===true&&await repo.hasExistingAccount(user.uid),
    requireConsent:async(user,opts)=>user.signInProvider==='google.com'&&!(await repo.hasAccountRecord(user.uid))&&opts?.consentPrivacy!==true
   });
   if(path==='/api/auth/begin'||path==='/api/auth/complete'){
-   demand(request.method==='POST',405);if(!await limit(request,path.endsWith('begin')?'begin':'complete'))throw new AuthError('AUTH_RATE_LIMITED','Vui lòng thử lại sau.',429,60);
+   demand(request.method==='POST',405);
    const firebaseToken=/^Bearer ([^\s]+)$/.exec(request.headers.get('authorization')||'')?.[1];
    if(path.endsWith('begin')){
+    let googleRateChecked=false;
+    if(firebaseToken){
+     try{
+      const preUser=await verify(firebaseToken);
+      if(preUser?.signInProvider==='google.com'&&preUser?.emailVerified===true&&preUser?.uid){
+       const [uidOk,ipOk]=await Promise.all([limit(request,'beginGoogle',preUser.uid),limit(request,'beginGoogleIp')]);
+       if(!uidOk||!ipOk)throw new AuthError('AUTH_RATE_LIMITED','Vui lòng thử lại sau.',429,60);
+       googleRateChecked=true;
+      }
+     }catch(err){
+      if(err instanceof AuthError&&err.status===429)throw err;
+     }
+    }
+    if(!googleRateChecked&&!await limit(request,'begin'))throw new AuthError('AUTH_RATE_LIMITED','Vui lòng thử lại sau.',429,60);
     let beginBody=null;
     if((request.headers.get('content-type')||'').toLowerCase().includes('application/json')){
      beginBody=await readJson(request,1024);
     }
     const consentPrivacy=beginBody?.consentPrivacy===true;
-    const policyVersion=beginBody?.policyVersion!==undefined?string(beginBody.policyVersion,20):'1.1';
+    const policyVersion=beginBody?.policyVersion!==undefined?string(beginBody.policyVersion,20):'1.2';
     const beginResult=await auth.begin(firebaseToken,{consentPrivacy,policyVersion});
     if(beginResult?.requiresConsent){
      auditContext.overrideAction='auth.consent_required';
@@ -200,6 +233,24 @@ export function createWorker(dependencies={}){let mediaActive=0,healthCache=null
     }else if(consentPrivacy){
      auditContext.meta.consentPrivacy=true;
      auditContext.meta.policyVersion=policyVersion;
+     const verifiedUser=firebaseToken?await verify(firebaseToken).catch(()=>null):null;
+     if(verifiedUser?.uid){
+      auditContext.uid=auditContext.uid||verifiedUser.uid;
+      auditContext.email=auditContext.email||verifiedUser.email||'';
+      await recordDurableConsent({
+       db,
+       d1,
+       env,
+       uid:verifiedUser.uid,
+       email:verifiedUser.email||'',
+       scope:'account_signup',
+       policyVersion,
+       consentedAt:Date.now(),
+       authProvider:verifiedUser.signInProvider||'',
+       ipHash:hashClientIp(request,env.MAIL_SECRET),
+       idempotencyKey:`account_signup:${verifiedUser.uid}:${policyVersion}`
+      });
+     }
     }
     if(beginResult?.authenticated&&beginResult?.token){
      try{
@@ -216,12 +267,14 @@ export function createWorker(dependencies={}){let mediaActive=0,healthCache=null
     }
     return await finish(reply(json(beginResult)));
    }
+   if(!await limit(request,'complete'))throw new AuthError('AUTH_RATE_LIMITED','Vui lòng thử lại sau.',429,60);
    const b=await readJson(request,2048);const session=await auth.complete(firebaseToken,b.challengeId,b.code);
    try{
     const completedSession=await auth.authenticate(session.token);
     if(completedSession?.uid){
      auditContext.uid=completedSession.uid;
      auditContext.sessionId=hashSessionToken(session.token);
+     await syncSignupConsentToAccount({db,d1,uid:completedSession.uid});
      const acc=await repo.actor(completedSession.uid).catch(()=>null);
      if(acc){auditContext.actor=acc;}
     }
@@ -241,6 +294,8 @@ export function createWorker(dependencies={}){let mediaActive=0,healthCache=null
    await removeActivePresence(db,sessionId);
    invalidateFirebaseIdentityCache(session.uid);
    invalidateSupabaseActorCache(session.uid);
+   invalidateSupabaseSessionCache(session.uid);
+   invalidateD1SessionCache(session.uid);
    demand(false,401,'Phiên đăng nhập đã bị thu hồi. Vui lòng đăng nhập lại.');
   }
   if(path==='/api/auth/logout'){
@@ -251,6 +306,8 @@ export function createWorker(dependencies={}){let mediaActive=0,healthCache=null
    await removeActivePresence(db,sessionId);
    invalidateFirebaseIdentityCache(session.uid);
    invalidateSupabaseActorCache(session.uid);
+   invalidateSupabaseSessionCache(session.uid);
+   invalidateD1SessionCache(session.uid);
    return await finish(reply(json({ok:true})));
   }
   if(path==='/api/telemetry/heartbeat'){
@@ -268,7 +325,7 @@ export function createWorker(dependencies={}){let mediaActive=0,healthCache=null
    }
    auditContext.actor=actor;
    await captureAuditBody();
-   return await finish(reply(await enrollment(request,path,{db,actor,env,limit})));
+   return await finish(reply(await enrollment(request,path,{db,d1,actor,env,limit})));
   }
   const actor=await repo.actor(session.uid);
   if(!actor){
@@ -283,7 +340,7 @@ export function createWorker(dependencies={}){let mediaActive=0,healthCache=null
    demand(await limit(request,'media',actor.uid),429,'Bạn đã tải nhiều tệp. Vui lòng thử lại sau.');
    demand(mediaActive===0,429,'Hệ thống đang tải một tệp khác. Vui lòng thử lại sau.');
    mediaActive++;
-   try {return await finish(reply(await (dependencies.business||business)(request,path,{db,actor,session,sessionId,env,openDrive:dependencies.openDrive,openYoutube:dependencies.openYoutube})));}
+   try {return await finish(reply(await (dependencies.business||business)(request,path,{db,actor,session,sessionId,env,limit,d1,openDrive:dependencies.openDrive,openYoutube:dependencies.openYoutube,cache:enableReadCache,ctx})));}
    finally {mediaActive--;}
   }
   const profile=accountProfile(actor);
@@ -299,7 +356,7 @@ export function createWorker(dependencies={}){let mediaActive=0,healthCache=null
   if(request.method==='POST'&&submission){
    return await finish(reply(json({error:'Học sinh không nộp bài tập trực tuyến trên hệ thống. Vui lòng hoàn thành bài tập để Thầy/Cô kiểm tra tại lớp.'},403)));
   }
-  return await finish(reply(await (dependencies.business||business)(request,path,{db,actor,session,sessionId,env,openDrive:dependencies.openDrive,openYoutube:dependencies.openYoutube})));
+  return await finish(reply(await (dependencies.business||business)(request,path,{db,actor,session,sessionId,env,limit,d1,openDrive:dependencies.openDrive,openYoutube:dependencies.openYoutube,cache:enableReadCache,ctx})));
  }catch(error){
   if(!(error instanceof AuthError)&&!(error instanceof ApiError)&&!(error instanceof RangeError)){
    logSafeError('MC_UNEXPECTED_ERROR',{path,error});

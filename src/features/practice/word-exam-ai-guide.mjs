@@ -15,18 +15,18 @@ export const EXAM_FORM_SPECS = {
   hsa: {
     key: 'hsa',
     shortLabel: 'HSA',
-    fullLabel: 'HSA (ĐGNL ĐHQGHN)',
+    fullLabel: 'HSA (Đánh giá năng lực)',
     templateFileName: 'Mau_dang_tai_HSA.docx',
     templateHref: withBasePath('/exam-templates/Mau_dang_tai_HSA.docx'),
-    structureSummary: '3 phần · Định lượng (50) · Định tính (50) · Khoa học (5 môn × 17) / Tiếng Anh (50) · 195 phút'
+    structureSummary: '3 phần · Tư duy Định lượng (50) · Định tính (50) · Khoa học (5 môn × 17) / Tiếng Anh (50) · 195 phút'
   },
   tsa: {
     key: 'tsa',
     shortLabel: 'TSA',
-    fullLabel: 'TSA (ĐGTD ĐHBK Hà Nội)',
+    fullLabel: 'TSA (Đánh giá tư duy)',
     templateFileName: 'Mau_dang_tai_TSA.docx',
     templateHref: withBasePath('/exam-templates/Mau_dang_tai_TSA.docx'),
-    structureSummary: '3 phần · Toán (40) · Đọc hiểu (20) · Giải quyết vấn đề (40) · Đủ 6 dạng câu · 150 phút'
+    structureSummary: '3 phần · Tư duy Toán học (40) · Đọc hiểu (20) · Giải quyết vấn đề (40) · Đủ 6 dạng câu · 150 phút'
   }
 };
 
@@ -196,9 +196,9 @@ function buildSection3ByExamType(examType) {
 
   if (examType === 'hsa') {
     return [
-      '### 3. CẤU TRÚC PHẦN THI & CÚ PHÁP RIÊNG CHO FORM HSA (ĐHQGHN)',
+      '### 3. CẤU TRÚC PHẦN THI & CÚ PHÁP RIÊNG CHO FORM HSA (ĐÁNH GIÁ NĂNG LỰC)',
       '- Chia phần thi bằng các dòng lệnh đứng riêng một dòng:',
-      '  + [PHẦN 1] — Tư duy Định lượng (Toán học & Xử lý số liệu · đề chuẩn 50 câu)',
+      '  + [PHẦN 1] — Tư duy Định lượng (đề chuẩn 50 câu)',
       '  + [PHẦN 2] — Tư duy Định tính (Ngôn ngữ - Văn học · đề chuẩn 50 câu)',
       '  + [PHẦN 3] — Khoa học / Tiếng Anh: mỗi môn bắt đầu bằng 1 dòng lệnh [MÔN] tương ứng:',
       '    [MÔN] VẬT LÍ | [MÔN] HÓA HỌC | [MÔN] SINH HỌC | [MÔN] LỊCH SỬ | [MÔN] ĐỊA LÍ (mỗi môn 17 câu, BẮT BUỘC có ít nhất 1 câu đơn nằm ngoài [NGỮ LIỆU]) | [MÔN] TIẾNG ANH (50 câu)',
@@ -229,7 +229,7 @@ function buildSection3ByExamType(examType) {
   }
 
   return [
-    '### 3. CẤU TRÚC PHẦN THI & CÚ PHÁP RIÊNG CHO FORM TSA (ĐHBK HÀ NỘI)',
+    '### 3. CẤU TRÚC PHẦN THI & CÚ PHÁP RIÊNG CHO FORM TSA (ĐÁNH GIÁ TƯ DUY)',
     '- Chia phần thi bằng các dòng lệnh đứng riêng một dòng:',
     '  + [PHẦN 1] — Tư duy Toán học (đề chuẩn 40 câu)',
     '  + [PHẦN 2] — Tư duy Đọc hiểu (đề chuẩn 20 câu)',
@@ -314,7 +314,7 @@ export function buildAiExamPrompt({
   const fileSlug = `${spec.shortLabel}_Ma_${cleanCode.replace(/[^A-Za-z0-9_-]+/g, '_') || '01'}`;
 
   return [
-    `Bạn là chuyên gia biên tập và chuẩn hóa đề thi cho hệ thống Trung tâm bồi dưỡng Toán theo chuẩn form ${spec.fullLabel}.`,
+    `Bạn là chuyên gia biên tập và chuẩn hóa đề thi cho hệ thống Trung tâm bồi dưỡng Toán (MC) theo chuẩn form ${spec.fullLabel}.`,
     '',
     '### 1. NHIỆM VỤ & TỆP ĐẦU VÀO',
     sourceInstruction,

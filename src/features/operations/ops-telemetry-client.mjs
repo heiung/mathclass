@@ -147,17 +147,36 @@ export function createTelemetryReporter({
     }
   }
 
+  function nextHeartbeatDelayMs() {
+    const inExamLock =
+      typeof document !== 'undefined' &&
+      Boolean(document.body?.classList?.contains?.('mc-exam-body-lock'));
+    if (inExamLock) {
+      return 60000 + Math.floor(Math.random() * 5000);
+    }
+    return 30000 + Math.floor(Math.random() * 3000);
+  }
+
   function startTimer() {
     if (intervalId !== null) return;
-    intervalId = setInterval(() => {
-      if (typeof document !== 'undefined' && document.hidden) return;
-      flush();
-    }, 30000);
+    const scheduleNext = () => {
+      intervalId = setTimeout(async () => {
+        intervalId = null;
+        if (!active) return;
+        if (typeof document === 'undefined' || !document.hidden) {
+          await flush();
+        }
+        if (active && (typeof document === 'undefined' || !document.hidden)) {
+          scheduleNext();
+        }
+      }, nextHeartbeatDelayMs());
+    };
+    scheduleNext();
   }
 
   function clearTimers() {
     if (intervalId !== null) {
-      clearInterval(intervalId);
+      clearTimeout(intervalId);
       intervalId = null;
     }
     if (routeTimerId !== null) {

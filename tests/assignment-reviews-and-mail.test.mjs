@@ -267,7 +267,7 @@ test('notification templates render standard assignment_posted, assignment_revie
     session_label: 'Buổi 3: Đường tiệm cận',
     assignment_title: 'BTVN Buổi 3: <script>alert(1)</script>',
     clean_instructions: 'Làm từ câu 1 đến câu 15.\nGhi lời giải rõ ràng.',
-    sender_name: 'GV. Nguyễn Minh Anh',
+    sender_name: 'Giáo viên phụ trách',
     posted_at: '20:15 23/11/2026',
     attachments: [{ name: 'Phieu_Buoi_3.pdf' }]
   });
@@ -297,7 +297,7 @@ test('notification templates render standard assignment_posted, assignment_revie
       assignment_title: 'BTVN Buổi 3',
       review_status: key,
       review_note: `Nhận xét riêng <tag> ${expectedLabel}`,
-      reviewer_name: 'GV. Nguyễn Minh Anh',
+      reviewer_name: 'Giáo viên phụ trách',
       reviewed_at: '21:00 23/11/2026'
     });
     assert.match(revMail.subject, /^\[Trung tâm bồi dưỡng Toán\]/);
@@ -430,7 +430,7 @@ test('worker/assignment-mail enforces per-student & linked-parent isolation and 
       { parent_uid: 'par-b-shared', student_uid: 'stu-b', status: 'active' }
     ],
     mc_accounts: [
-      { uid: 'adm-1', display_name: 'GV. Nguyễn Minh Anh', email: 'giaovien@example.test', roles: ['admin'], status: 'active' },
+      { uid: 'adm-1', display_name: 'Giáo viên phụ trách', email: 'hanh@example.test', roles: ['admin'], status: 'active' },
       { uid: 'stu-a', display_name: 'Nguyễn An', email: 'an@example.test', roles: ['student'], status: 'active' },
       { uid: 'par-a', display_name: 'Phụ huynh An', email: 'ph.an@example.test', roles: ['parent'], status: 'active' },
       { uid: 'par-a-revoked', display_name: 'Phụ huynh cũ', email: 'revoked@example.test', roles: ['parent'], status: 'active' },
@@ -537,7 +537,7 @@ test('Worker routes reject online student submissions with 403 and authorize /no
       { id: admHash, uid: 'adm-1', created_at: now - 1000, expires_at: now + 3600000 }
     ],
     mc_accounts: [
-      { uid: 'adm-1', display_name: 'GV. Nguyễn Minh Anh', email: 'giaovien@example.test', roles: ['admin'], status: 'active', pending_staff_role: null },
+      { uid: 'adm-1', display_name: 'Giáo viên phụ trách', email: 'hanh@example.test', roles: ['admin'], status: 'active', pending_staff_role: null },
       { uid: 'stu-1', display_name: 'Học sinh A', email: 'hsa@example.test', roles: ['student'], status: 'active', pending_staff_role: null }
     ],
     mc_classes: [{ id: 'c12', name: 'Lớp 12', archived: false }],

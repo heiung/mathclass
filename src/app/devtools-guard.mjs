@@ -4,7 +4,7 @@ import { installCustomContextMenu } from '../components/context-menu.mjs';
 const INSTALLED_WINDOWS = new WeakSet();
 const GUARD_STATES = new WeakMap();
 const ALLOWED_FRAME_HOSTS = new Set([
-  'auth.example.com',
+  'mathcenter.example.com',
   'accounts.google.com',
   'apis.google.com',
   'drive.google.com',

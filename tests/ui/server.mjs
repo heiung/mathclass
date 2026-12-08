@@ -1,4 +1,5 @@
 import http from 'node:http';
+import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {build} from 'esbuild';
@@ -9,6 +10,12 @@ import {
   summarizeAssignmentReviews
 } from '../../shared/assignment-reviews.mjs';
 import {computeForumStats, normalizeForumSessionNumber} from '../../shared/forum-metadata.mjs';
+import {
+  DATA_RIGHTS_STATUS_LABELS,
+  formatRequestCode,
+  getDataRightsTypeSpec,
+  validateDataRightsInput
+} from '../../shared/data-rights.mjs';
 
 const root = process.cwd();
 const authStub = path.join(root, 'tests/ui/firebase.mjs');
@@ -22,13 +29,13 @@ const result = await build({
     name: 'qa',
     setup(b) {
       b.onResolve({filter: /^firebase\//}, () => ({path: authStub}));
-      b.onLoad({filter: /src[\\/]app[\\/]config\.js$/}, () => ({
-        contents: "export const firebaseConfig=Object.freeze({apiKey:'qa-key'});export const apiBase='http://127.0.0.1:5181';export const appUrl='http://127.0.0.1:5181';export const supportEmail='lienhe@example.com';export const basePath='/';export const isDemoMode=false;",
+      b.onLoad({filter: /client[\\/]config\.js$/}, () => ({
+        contents: "export const firebaseConfig={};export const apiBase='http://127.0.0.1:5181';",
         loader: 'js'
       }));
       // Keep production HTTPS-only. This isolated fixture serves only loopback
       // HTTP and patches the bundled test copy, not the application source.
-      b.onLoad({filter: /src[\\/]app[\\/]api-transport\.mjs$/}, async args => {
+      b.onLoad({filter: /client[\\/]api-transport\.mjs$/}, async args => {
         const source = await fs.readFile(args.path, 'utf8');
         const guard = "endpoint.protocol !== 'https:'";
         if (!source.includes(guard)) throw Error('QA transport guard changed');
@@ -116,8 +123,8 @@ let usersList = [
   {uid: 'student-new-001', display_name: 'Nguyễn Minh Quân', email: 'qa-student@example.test', status: 'pending', roles: []},
   {uid: 'qa-student', display_name: 'Học sinh thử', email: 'hs@example.test', status: 'active', roles: ['student'], student_code: 'MC001'},
   {uid: 'qa-student-2', display_name: 'Trần Thảo Linh', email: 'linh@example.test', status: 'active', roles: ['student'], student_code: 'MC002'},
-  {uid: 'qa-teacher', display_name: 'GV. Nguyễn Minh Anh', email: 'gv@example.test', status: 'active', roles: ['teacher']},
-  {uid: 'qa-dual-staff', display_name: 'Lê Hoàng Nam', email: 'trogiang@example.test', status: 'active', roles: ['teacher', 'assistant']},
+  {uid: 'qa-teacher', display_name: 'Giáo viên phụ trách', email: 'gv@example.test', status: 'active', roles: ['teacher']},
+  {uid: 'qa-dual-staff', display_name: 'Nguyễn Minh Khôi', email: 'hocvien.mau@example.com', status: 'active', roles: ['teacher', 'assistant']},
   {uid: 'qa-assistant', display_name: 'Trợ giảng thử', email: 'tg@example.test', status: 'active', roles: ['assistant']},
   {uid: 'qa-parent', display_name: 'Phụ huynh thử', email: 'ph@example.test', status: 'active', roles: ['parent']}
 ];
@@ -577,6 +584,75 @@ const lessonRows = [{id:'qa-lesson',title:'Bài giảng thử',topic:'',created_
 const lessonFiles = [{id:'qa-file-1',name:'Đề mẫu.pdf',content_type:'application/pdf',file_size:100,created_at:now},{id:'qa-file-2',name:'Bài tập mẫu.docx',content_type:'application/vnd.openxmlformats-officedocument.wordprocessingml.document',file_size:120,created_at:now-1}];
 
 // Mock enrollments cho Admin phê duyệt
+let mockDataRightsRequests = [
+  {
+    id: 'a7c9e101-4f2d-4c8b-9a10-000000000001',
+    requestCode: formatRequestCode('a7c9e101-4f2d-4c8b-9a10-000000000001'),
+    uid: 'qa-student',
+    requesterName: 'Học sinh thử',
+    requesterEmail: 'hs@example.test',
+    requesterRole: 'Học sinh',
+    studentCode: 'MC001',
+    requestType: 'profile_correction',
+    typeLabel: getDataRightsTypeSpec('profile_correction').label,
+    shortTypeLabel: getDataRightsTypeSpec('profile_correction').shortLabel,
+    slaDays: 10,
+    slaLabel: '10 ngày làm việc',
+    details: 'Nhờ giáo viên phụ trách cập nhật lại tên trường THPT mới sau khi em chuyển trường học kỳ 2.',
+    status: 'pending',
+    statusLabel: DATA_RIGHTS_STATUS_LABELS.pending,
+    adminNote: '',
+    resolvedBy: null,
+    createdAt: now - 3600000,
+    updatedAt: now - 3600000,
+    resolvedAt: null
+  },
+  {
+    id: 'c9e5a303-6f4b-4e1a-9c30-000000000003',
+    requestCode: formatRequestCode('c9e5a303-6f4b-4e1a-9c30-000000000003'),
+    uid: 'qa-student-2',
+    requesterName: 'Trần Thảo Linh',
+    requesterEmail: 'linh@example.test',
+    requesterRole: 'Học sinh',
+    studentCode: 'MC002',
+    requestType: 'delete_account',
+    typeLabel: getDataRightsTypeSpec('delete_account').label,
+    shortTypeLabel: getDataRightsTypeSpec('delete_account').shortLabel,
+    slaDays: 20,
+    slaLabel: '20 ngày làm việc',
+    details: 'Em đã tốt nghiệp THPT và hoàn thành khóa học, nhờ giáo viên phụ trách xác nhận xóa dữ liệu tài khoản giúp em.',
+    status: 'pending',
+    statusLabel: DATA_RIGHTS_STATUS_LABELS.pending,
+    adminNote: '',
+    resolvedBy: null,
+    createdAt: now - 1800000,
+    updatedAt: now - 1800000,
+    resolvedAt: null
+  },
+  {
+    id: 'b8d4f202-5e3c-4d9a-8b20-000000000002',
+    requestCode: formatRequestCode('b8d4f202-5e3c-4d9a-8b20-000000000002'),
+    uid: 'qa-student-2',
+    requesterName: 'Trần Thảo Linh',
+    requesterEmail: 'linh@example.test',
+    requesterRole: 'Học sinh',
+    studentCode: 'MC002',
+    requestType: 'profile_correction',
+    typeLabel: getDataRightsTypeSpec('profile_correction').label,
+    shortTypeLabel: getDataRightsTypeSpec('profile_correction').shortLabel,
+    slaDays: 10,
+    slaLabel: '10 ngày làm việc',
+    details: 'Em cập nhật số điện thoại liên hệ phụ huynh sang số mới.',
+    status: 'approved',
+    statusLabel: DATA_RIGHTS_STATUS_LABELS.approved,
+    adminNote: 'Đã cập nhật hồ sơ học viên theo xác nhận của phụ huynh.',
+    resolvedBy: 'qa-admin',
+    createdAt: now - 86400000 * 3,
+    updatedAt: now - 86400000 * 2,
+    resolvedAt: now - 86400000 * 2
+  }
+];
+
 let mockEnrollments = [
   {
     id: 'enr-001',
@@ -584,15 +660,18 @@ let mockEnrollments = [
     uid: 'student-new-001',
     applicantRole: 'student',
     fullName: 'Nguyễn Minh Quân',
-    dateOfBirth: '2010-04-21',
+    dateOfBirth: '2012-04-21',
+    under16: true,
     schoolYearId: 'qa-year',
     studentPhone: '0912345678',
-    schoolName: 'THPT Chuyên Mẫu',
+    schoolName: 'THCS Chu Văn An',
     classId: 'class-12a1',
     className: '12',
     parentName: 'Nguyễn Văn Hoàng',
     parentPhone: '0987654321',
+    parentEmail: 'hoang.ph@example.test',
     parentRelation: 'father',
+    guardianConsent: true,
     studyStatus: 'Học sinh đang theo học tại lớp offline của giáo viên phụ trách',
     referral: 'Bạn cùng lớp giới thiệu',
     status: 'pending',
@@ -727,6 +806,43 @@ const server = http.createServer(async (req, res) => {
     }
     if (url.pathname === '/api/admin/mail/retry' && req.method === 'POST') {
       return respond({ok: true, sent: 1, pending: 0});
+    }
+    if (url.pathname === '/api/admin/data-requests') {
+      const roles = Array.isArray(account.roles) ? account.roles : [];
+      if (!roles.includes('admin')) {
+        return respond({error: 'Chỉ Quản trị viên (Admin) mới có quyền xử lý yêu cầu dữ liệu cá nhân.'}, 403);
+      }
+      if (req.method === 'GET') {
+        const sorted = [...mockDataRightsRequests].sort((a, b) => {
+          const rankA = a.status === 'pending' ? 0 : 1;
+          const rankB = b.status === 'pending' ? 0 : 1;
+          if (rankA !== rankB) return rankA - rankB;
+          return (b.createdAt || 0) - (a.createdAt || 0);
+        });
+        return respond({items: sorted});
+      }
+      if (req.method === 'POST') {
+        const requestId = typeof body.requestId === 'string' ? body.requestId.trim() : '';
+        const decision = typeof body.decision === 'string' ? body.decision.trim() : '';
+        const adminNote = typeof body.adminNote === 'string' ? body.adminNote.trim().slice(0, 1000) : '';
+        const target = mockDataRightsRequests.find(item => item.id === requestId);
+        if (!target) return respond({error: 'Không tìm thấy phiếu yêu cầu cần xử lý.'}, 404);
+        if (target.status !== 'pending') return respond({error: 'Phiếu yêu cầu này đã được xử lý trước đó.'}, 409);
+        if (decision !== 'approve' && decision !== 'reject') {
+          return respond({error: 'Quyết định xử lý không hợp lệ.'}, 400);
+        }
+        if (decision === 'reject' && !adminNote) {
+          return respond({error: 'Vui lòng nhập lý do từ chối để thông báo rõ cho người dùng.'}, 400);
+        }
+        const ts = Date.now();
+        target.status = decision === 'approve' ? 'approved' : 'rejected';
+        target.statusLabel = DATA_RIGHTS_STATUS_LABELS[target.status];
+        target.adminNote = adminNote || (decision === 'approve' ? 'Đã xác minh và hoàn tất yêu cầu theo quy định.' : '');
+        target.resolvedBy = account.uid;
+        target.updatedAt = ts;
+        target.resolvedAt = ts;
+        return respond({ok: true, item: target, userNotified: true});
+      }
     }
 
     if (url.pathname === '/api/notices/drafts' && req.method === 'POST') {
@@ -1053,6 +1169,116 @@ const server = http.createServer(async (req, res) => {
       });
     }
     if (url.pathname === '/api/health') return respond({ok: true, ready: true});
+    if (url.pathname === '/api/profile/export' && req.method === 'GET') {
+      return respond({
+        schemaVersion: 'mc.personal-data-export.v1',
+        exportedAt: new Date().toISOString(),
+        legalBasis: 'Luật Bảo vệ dữ liệu cá nhân số 91/2025/QH15 và Nghị định 356/2025/NĐ-CP',
+        policyVersion: '1.2',
+        account: {
+          uid: account.uid,
+          displayName: account.display_name,
+          email: account.email,
+          contactPhone: account.contact_phone || '',
+          roles: account.roles,
+          status: account.status || 'active',
+          studentCode: 'MC001',
+          createdAt: '2026-09-01T08:00:00.000Z'
+        },
+        enrollment: {
+          fullName: account.display_name,
+          dateOfBirth: '2009-05-14',
+          schoolName: 'THPT Chuyên Mẫu',
+          studentPhone: account.contact_phone || '0912345678',
+          parentName: 'Nguyễn Thị Lan',
+          parentPhone: '0987654321',
+          parentRelation: 'mother',
+          status: 'approved'
+        },
+        consentHistory: [
+          {
+            scope: 'account_signup',
+            scopeLabel: 'Đăng ký tài khoản hệ thống',
+            policyVersion: '1.2',
+            recordedAt: '2026-12-06T03:00:00.000Z',
+            authProvider: 'google.com'
+          },
+          {
+            scope: 'enrollment_submit',
+            scopeLabel: 'Nộp hồ sơ đăng ký học tập',
+            policyVersion: '1.2',
+            recordedAt: '2026-12-06T03:05:00.000Z',
+            version: 1
+          }
+        ],
+        classes: classesState.filter(c => !c.archived).map(c => ({classId: c.id, className: c.name})),
+        attendance: [{sessionDate: '2026-12-01', status: 'present', note: ''}],
+        homeworkReviews: [],
+        practiceAttempts: [],
+        forumPosts: [],
+        forumComments: [],
+        messages: [],
+        dataRightsRequests: mockDataRightsRequests.filter(r => r.uid === account.uid)
+      });
+    }
+    if (url.pathname === '/api/profile/data-requests') {
+      if (req.method === 'GET') {
+        const items = mockDataRightsRequests
+          .filter(r => r.uid === account.uid)
+          .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+        return respond({items});
+      }
+      if (req.method === 'POST') {
+        if (body.action === 'cancel') {
+          const requestId = typeof body.requestId === 'string' ? body.requestId.trim() : '';
+          const target = mockDataRightsRequests.find(r => r.id === requestId && r.uid === account.uid);
+          if (!target) return respond({error: 'Không tìm thấy phiếu yêu cầu cần hủy.'}, 404);
+          if (target.status !== 'pending') return respond({error: 'Chỉ có thể hủy phiếu yêu cầu đang ở trạng thái chờ xử lý.'}, 409);
+          target.status = 'cancelled';
+          target.statusLabel = DATA_RIGHTS_STATUS_LABELS.cancelled;
+          target.updatedAt = Date.now();
+          target.resolvedAt = target.updatedAt;
+          return respond({ok: true, item: target});
+        }
+        const check = validateDataRightsInput({
+          requestType: body.requestType,
+          details: body.details,
+          confirmImpact: body.confirmImpact,
+          isAdminAccount: Array.isArray(account.roles) && account.roles.includes('admin')
+        });
+        if (!check.valid) return respond({error: check.error}, 400);
+        const dup = mockDataRightsRequests.find(r => r.uid === account.uid && r.requestType === check.requestType && r.status === 'pending');
+        if (dup) {
+          return respond({error: `Bạn đã có một phiếu yêu cầu "${check.spec.shortLabel}" (${dup.requestCode}) đang chờ xử lý.`}, 409);
+        }
+        const id = crypto.randomUUID();
+        const ts = Date.now();
+        const item = {
+          id,
+          requestCode: formatRequestCode(id),
+          uid: account.uid,
+          requesterName: account.display_name,
+          requesterEmail: account.email,
+          requesterRole: (account.roles || []).join(', ') || 'Thành viên',
+          studentCode: 'MC001',
+          requestType: check.requestType,
+          typeLabel: check.spec.label,
+          shortTypeLabel: check.spec.shortLabel,
+          slaDays: check.spec.slaDays,
+          slaLabel: check.spec.slaLabel,
+          details: check.details,
+          status: 'pending',
+          statusLabel: DATA_RIGHTS_STATUS_LABELS.pending,
+          adminNote: '',
+          resolvedBy: null,
+          createdAt: ts,
+          updatedAt: ts,
+          resolvedAt: null
+        };
+        mockDataRightsRequests.unshift(item);
+        return respond({ok: true, item, notifications: {userNotified: true, adminNotified: true}}, 201);
+      }
+    }
     if (url.pathname === '/api/profile') {
       if (req.method === 'POST') {
         const nextName = typeof body.name === 'string' ? body.name.trim() : '';
@@ -2504,28 +2730,27 @@ const server = http.createServer(async (req, res) => {
       bytes = result.outputFiles[0].contents;
       type = 'text/javascript';
     } else if (/^\/pdfjs\/(?:pdf\.worker\.min\.mjs|(?:cmaps|standard_fonts|wasm|iccs)\/[A-Za-z0-9_.-]+)$/.test(url.pathname)) {
-      bytes = await fs.readFile(path.join(root,'dist',url.pathname.slice(1)));
+      bytes = await fs.readFile(path.join(root,'public',url.pathname.slice(1)));
       type = url.pathname.endsWith('.mjs')?'text/javascript':url.pathname.endsWith('.wasm')?'application/wasm':'application/octet-stream';
     } else {
       const appPaths = /^\/(?:login|app|overview|operations|ops|class|classes|settings|account|profile|tai-khoan|admin|enrollments|onboarding|archive|practice)(?:\.html)?$|^\/(?:class|practice|admin|enrollments)\/[A-Za-z0-9/_-]+(?:\.html)?$|^\/settings\/(?:profile|learning|security|privacy)(?:\.html)?$/;
       const file = url.pathname === '/' ? 'index.html' : appPaths.test(url.pathname) ? 'app.html' : url.pathname.slice(1);
       const allowedStatic = new Set([
-        'index.html', 'style.css', 'landing.css', 'app.html', 'app.css', 'scrollbars.css', 'logo.png', 'og-cover.jpg',
+        'index.html', 'style.css', 'app.html', 'app.css', 'scrollbars.css', 'logo.png',
+        'devtools-guard.js', 'og-cover.jpg', 'auth-cover.png',
         'chinh-sach-bao-mat.html', 'dieu-khoan-su-dung.html', 'chinh-sach-cookie.html',
         'favicon.ico', 'favicon-16.png', 'favicon-32.png', 'apple-touch-icon.png',
+        'practice-covers/thptqg.png', 'practice-covers/hsa.png', 'practice-covers/tsa.png',
         'practice-covers/thptqg.webp', 'practice-covers/hsa.webp', 'practice-covers/tsa.webp',
         'fonts/stix-two-math/STIXTwoMath-Regular.woff2'
       ]);
       if (!allowedStatic.has(file)) throw Error();
-      const srcPath = file === 'style.css' || file === 'landing.css'
-        ? path.join(root, 'src', 'styles', 'landing.css')
-        : (file === 'app.css' || file === 'scrollbars.css')
-          ? path.join(root, 'src', 'styles', file)
-          : path.join(root, 'public', file);
-      bytes = await fs.readFile(srcPath);
+      bytes = await fs.readFile(path.join(root, 'public', file));
       type = file.endsWith('.css') ? 'text/css'
+        : file.endsWith('.js') ? 'text/javascript'
         : file.endsWith('.woff2') ? 'font/woff2'
         : file.endsWith('.webp') ? 'image/webp'
+        : file.endsWith('.jpg') ? 'image/jpeg'
         : file.endsWith('.png') ? 'image/png'
         : file.endsWith('.ico') ? 'image/x-icon'
         : 'text/html; charset=utf-8';

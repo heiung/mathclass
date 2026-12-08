@@ -26,7 +26,7 @@ export function createSupabaseOtpStore(db) {
     throw new ApiError(503, 'Hệ thống đang bận. Vui lòng thử lại sau.');
   } };
 }
-export const SESSION_CACHE_MAX_ENTRIES = 2000;
+export const SESSION_CACHE_MAX_ENTRIES = 5000;
 export const SESSION_CACHE_TTL_MS = 15_000;
 const sessionCache = new Map();
 const inFlightSessions = new Map();
@@ -138,7 +138,7 @@ export function createSupabaseSessionStore(
  };
 }
 export function createSupabaseRateLimiter(db,clock=Date.now) {
- const policies={begin:{max:80,window:900000},complete:{max:100,window:300000},enrollment:{max:50,window:3600000},urgent:{max:3,window:86400000},staffRequest:{max:20,window:3600000},forum:{max:100,window:3600000},media:{max:100,window:3600000}};
+ const policies={begin:{max:80,window:900000},beginGoogle:{max:30,window:900000},beginGoogleIp:{max:2500,window:900000},complete:{max:100,window:300000},enrollment:{max:50,window:3600000},urgent:{max:3,window:86400000},staffRequest:{max:20,window:3600000},forum:{max:100,window:3600000},media:{max:100,window:3600000},dataExport:{max:10,window:3600000},dataRightsRequest:{max:10,window:3600000}};
  return async (request,action,subject='')=>{
   const policy=policies[action],ip=request.headers.get('CF-Connecting-IP'),now=clock();
   if(!policy || !ip || ip.length>80 || !Number.isSafeInteger(now)) return false;

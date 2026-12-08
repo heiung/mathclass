@@ -1,3 +1,4 @@
+-- Copyright (c) 2026 HeiuNG. All Rights Reserved.
 -- Execute as a single transaction in the official project. All fixtures roll back.
 begin;
 do $$
