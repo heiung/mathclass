@@ -92,7 +92,7 @@ function sendAttendanceMail_(properties, row, mail) {
     const sentKey = ATTENDANCE_SENT_PREFIX_ + mail.eventId;
     if (properties.getProperty(sentKey)) return true;
     if (MailApp.getRemainingDailyQuota() <= 5) return false;
-    MailApp.sendEmail({to: mail.email, name: 'Trung tâm bồi dưỡng Toán', subject: mail.subject, body: mail.body, htmlBody: mail.htmlBody});
+    MailApp.sendEmail({to: mail.email, name: 'Trung tâm bồi dưỡng năng khiếu', subject: mail.subject, body: mail.body, htmlBody: mail.htmlBody});
     properties.setProperty(sentKey, String(Date.now()));
     return true;
   } finally { lock.releaseLock(); }

@@ -35,8 +35,8 @@ test('Vietnamese notification survives the Apps Script transport and uses explic
  });
  assert.equal(await deliverNotification(db,env,'unicode-approval'),'sent');
  assert.deepEqual(rows.get('unicode-approval').payload,{});
- assert.equal(sent.length,1);assert.match(sent[0].body,/QA Học sinh Nguyễn/);assert.match(sent[0].subject,/Trung tâm bồi dưỡng Toán/);
- assert.equal(sent[0].name,'Trung tâm bồi dưỡng Toán');assert.match(sent[0].htmlBody,/QA Học sinh Nguyễn/);assert.match(sent[0].htmlBody,/<!DOCTYPE html>/i);
+ assert.equal(sent.length,1);assert.match(sent[0].body,/QA Học sinh Nguyễn/);assert.match(sent[0].subject,/Trung tâm bồi dưỡng năng khiếu/);
+ assert.equal(sent[0].name,'Trung tâm bồi dưỡng năng khiếu');assert.match(sent[0].htmlBody,/QA Học sinh Nguyễn/);assert.match(sent[0].htmlBody,/<!DOCTYPE html>/i);
  assert.equal(await deliverNotification(db,env,'unicode-approval'),'sent');assert.equal(sent.length,1);
 });
 

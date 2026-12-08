@@ -710,7 +710,7 @@ test('Legacy Drive exam lazily creates File đề / Video chữa / File tài li�
   const examFolderId = 'drv_legacy_exam_dir';
 
   // Build parent folder chain up to examFolderId without File đề / Video chữa / File tài liệu subfolders
-  mock.objects.set('drv_root', { id: 'drv_root', name: 'Trung tâm bồi dưỡng Toán', mimeType: 'application/vnd.google-apps.folder', parents: ['root'], shared: false, ownedByMe: true, trashed: false });
+  mock.objects.set('drv_root', { id: 'drv_root', name: 'Trung tâm bồi dưỡng năng khiếu', mimeType: 'application/vnd.google-apps.folder', parents: ['root'], shared: false, ownedByMe: true, trashed: false });
   mock.objects.set('drv_pr_root', { id: 'drv_pr_root', name: 'Phòng luyện', mimeType: 'application/vnd.google-apps.folder', parents: ['drv_root'], shared: false, ownedByMe: true, trashed: false });
   mock.objects.set('drv_thptqg', { id: 'drv_thptqg', name: 'THPTQG', mimeType: 'application/vnd.google-apps.folder', parents: ['drv_pr_root'], shared: false, ownedByMe: true, trashed: false });
   mock.objects.set(examFolderId, { id: examFolderId, name: `[MC] Đề thi cũ [${examId}]`, mimeType: 'application/vnd.google-apps.folder', parents: ['drv_thptqg'], shared: false, ownedByMe: true, trashed: false });
@@ -755,7 +755,7 @@ test('Legacy Drive exam lazily creates File đề / Video chữa / File tài li�
 
   const db = createDb({
     driveFolders: [
-      { folder_key: 'mc-root', drive_folder_id: 'drv_root', parent_folder_id: 'root', folder_name: 'Trung tâm bồi dưỡng Toán' },
+      { folder_key: 'mc-root', drive_folder_id: 'drv_root', parent_folder_id: 'root', folder_name: 'Trung tâm bồi dưỡng năng khiếu' },
       { folder_key: 'practice:root', drive_folder_id: 'drv_pr_root', parent_folder_id: 'drv_root', folder_name: 'Phòng luyện' },
       { folder_key: 'practice:pool:thptqg', drive_folder_id: 'drv_thptqg', parent_folder_id: 'drv_pr_root', folder_name: 'THPTQG' },
       { folder_key: `practice:exam:${examId}`, drive_folder_id: examFolderId, parent_folder_id: 'drv_thptqg', folder_name: `[MC] Đề thi cũ [${examId}]` },

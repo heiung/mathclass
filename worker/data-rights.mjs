@@ -411,7 +411,7 @@ export async function exportPersonalData(db, { actor, d1 = null, now = Date.now(
   return {
     schema: 'mc.personal-data-export.v1',
     exportedAt: new Date(now).toISOString(),
-    system: 'Trung tâm bồi dưỡng Toán',
+    system: 'Trung tâm bồi dưỡng năng khiếu',
     legalBasis: 'Luật Bảo vệ dữ liệu cá nhân số 91/2025/QH15 & Nghị định số 356/2025/NĐ-CP',
     policyVersion: '1.2',
     account: {

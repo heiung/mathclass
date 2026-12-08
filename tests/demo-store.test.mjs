@@ -112,7 +112,7 @@ test('demoStore supports personal data export and data rights requests (create, 
   const exp = await store.request('/api/profile/export');
   assert.equal(exp.ok, true);
   assert.equal(exp.data.schema, 'mc.personal-data-export.v1');
-  assert.equal(exp.data.system, 'Trung tâm bồi dưỡng Toán');
+  assert.equal(exp.data.system, 'Trung tâm bồi dưỡng năng khiếu');
   assert.equal(exp.data.account.uid, 'demo-student-1');
 
   // Student submits a new data rights request (withdraw_consent requires confirmImpact)

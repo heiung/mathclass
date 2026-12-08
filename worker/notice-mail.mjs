@@ -24,9 +24,9 @@ function resolveSenderName(accounts, actor) {
   const directName = actorAccount?.display_name?.trim() || actor?.name?.trim() || actor?.display_name?.trim();
   if (directName) return directName;
   const roles = Array.isArray(actor?.roles) ? actor.roles : [];
-  if (roles.includes('admin')) return 'Ban Quản trị Trung tâm bồi dưỡng Toán';
-  if (roles.includes('teacher')) return 'Giáo viên Trung tâm bồi dưỡng Toán';
-  return 'Trợ giảng Trung tâm bồi dưỡng Toán';
+  if (roles.includes('admin')) return 'Ban Quản trị Trung tâm bồi dưỡng năng khiếu';
+  if (roles.includes('teacher')) return 'Giáo viên Trung tâm bồi dưỡng năng khiếu';
+  return 'Trợ giảng Trung tâm bồi dưỡng năng khiếu';
 }
 
 export async function resolveClassNoticeEmails(db, { classId, noticeId, title, body, actor, createdAt = Date.now() }) {

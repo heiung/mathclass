@@ -204,9 +204,9 @@ img{-ms-interpolation-mode:bicubic;border:0;outline:none;text-decoration:none}
   <table ${table}><tr>
     <td valign="middle">
       <table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>
-        <td valign="middle" style="padding-right:12px;"><img src="${site}/logo.png?v=20261207_brand_v3" alt="Logo Trung tâm bồi dưỡng Toán" width="38" height="38" style="display:block;width:38px;height:38px;border-radius:8px;"></td>
+        <td valign="middle" style="padding-right:12px;"><img src="${site}/logo.png?v=20261207_brand_v3" alt="Logo Trung tâm bồi dưỡng năng khiếu" width="38" height="38" style="display:block;width:38px;height:38px;border-radius:8px;"></td>
         <td valign="middle">
-          <div style="color:#ffffff;font-weight:700;font-size:17px;line-height:1.25;">Trung tâm bồi dưỡng Toán</div>
+          <div style="color:#ffffff;font-weight:700;font-size:17px;line-height:1.25;">Trung tâm bồi dưỡng năng khiếu</div>
           <div style="color:#c7dbf7;font-size:12px;line-height:1.35;margin-top:2px;">Hiểu bản chất &ndash; Vững tư duy</div>
         </td>
       </tr></table>
@@ -229,7 +229,7 @@ img{-ms-interpolation-mode:bicubic;border:0;outline:none;text-decoration:none}
   ${footerNote ? `<p style="margin:16px 0 0;padding-top:12px;border-top:1px solid ${palette.rule};font-size:13.5px;line-height:1.55;color:${palette.muted};">${footerNote}</p>` : ''}
 </td></tr>
 <tr><td class="em-ftr" bgcolor="${palette.footerBg}" style="padding:15px 28px;border-top:1px solid ${palette.rule};border-radius:0 0 11px 11px;color:${palette.muted};font-size:13px;line-height:1.55;${wrap}">
-  <div style="font-weight:700;color:${palette.navy};">Ban Quản trị Trung tâm bồi dưỡng Toán</div>
+  <div style="font-weight:700;color:${palette.navy};">Ban Quản trị Trung tâm bồi dưỡng năng khiếu</div>
   <div style="margin-top:2px;font-size:12px;color:${palette.subtle};">Không gian học tập &amp; luyện thi môn Toán THCS &ndash; THPT</div>
   <div style="margin-top:6px;">
     <a href="${site}/overview" style="color:${palette.link};font-weight:600;text-decoration:none;">Cổng học tập</a>

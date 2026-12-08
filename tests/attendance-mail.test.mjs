@@ -106,7 +106,7 @@ test('attendance email shows the class, date, result and timing note in plain te
     const mail=templates.renderNotification('attendance_saved',{
       student_name:'Minh <QA>',class_name:'Lớp 9A',class_id:'class-9a',lesson_date:'16/11/2026',attendance_status:status
     });
-    assert.match(mail.subject,/^\[Trung tâm bồi dưỡng Toán\] Kết quả điểm danh Lớp 9A ngày 16\/11\/2026$/);
+    assert.match(mail.subject,/^\[Trung tâm bồi dưỡng năng khiếu\] Kết quả điểm danh Lớp 9A ngày 16\/11\/2026$/);
     for(const part of [mail.body,mail.htmlBody]){
       assert.ok(part.includes(label));
       assert.ok(part.includes('https://mathcenter.example.com/class/class-9a/attendance'));

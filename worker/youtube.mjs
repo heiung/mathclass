@@ -41,14 +41,14 @@ export function youtubeEmbedUrl(videoId) {
   return `https://www.youtube-nocookie.com/embed/${videoId}?rel=0&modestbranding=1&playsinline=1&iv_load_policy=3&controls=0&disablekb=1&fs=0&enablejsapi=1&cc_lang_pref=vi&cc_load_policy=0`;
 }
 
-export function sanitizeYoutubeTitle(rawTitle, fallback = 'Bài giảng Trung tâm bồi dưỡng Toán') {
-  const cleanFallback = String(fallback || 'Bài giảng Trung tâm bồi dưỡng Toán')
+export function sanitizeYoutubeTitle(rawTitle, fallback = 'Bài giảng Trung tâm bồi dưỡng năng khiếu') {
+  const cleanFallback = String(fallback || 'Bài giảng Trung tâm bồi dưỡng năng khiếu')
     .replace(/\.(?:mp4|mov|webm|mkv|avi|m4v|mpg|mpeg)$/i, '')
     .replace(/[<>]/g, ' ')
     .replace(/[\u0000-\u001f\u007f]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim()
-    .slice(0, 95) || 'Bài giảng Trung tâm bồi dưỡng Toán';
+    .slice(0, 95) || 'Bài giảng Trung tâm bồi dưỡng năng khiếu';
 
   const cleaned = String(rawTitle || '')
     .trim()

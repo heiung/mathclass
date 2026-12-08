@@ -32,7 +32,7 @@ function doPost(e) {
     const otpMail = buildOtpMail_(data.code);
     MailApp.sendEmail({
       to: data.email,
-      name: 'Trung tâm bồi dưỡng Toán',
+      name: 'Trung tâm bồi dưỡng năng khiếu',
       subject: otpMail.subject,
       body: otpMail.body,
       htmlBody: otpMail.htmlBody
@@ -49,11 +49,11 @@ function deliverNotification_(data, secret, properties, reply) {
   const signature = Utilities.computeHmacSha256Signature([data.timestamp, data.nonce, data.payload].join('\n'), secret, Utilities.Charset.UTF_8).map(x => ('0' + (x & 255).toString(16)).slice(-2)).join('');
   let difference = 0; for (let i = 0; i < 64; i++) difference |= signature.charCodeAt(i) ^ data.signature.charCodeAt(i); if (difference !== 0) return reply({ ok: false, reason: 'invalid_signature' });
   const mail = JSON.parse(data.payload);
-  if (typeof mail.email !== 'string' || mail.email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(mail.email) || typeof mail.eventId !== 'string' || !/^[A-Za-z0-9_-]{1,200}$/.test(mail.eventId) || typeof mail.subject !== 'string' || mail.subject.length > 250 || !/^\[(Trung tâm bồi dưỡng Toán|Trung tâm bồi dưỡng Toán|MC - YÊU CẦU DUYỆT GẤP)\]/.test(mail.subject) || typeof mail.body !== 'string' || mail.body.length > 26000 || (mail.htmlBody !== undefined && (typeof mail.htmlBody !== 'string' || mail.htmlBody.length > 150000))) return reply({ ok: false, reason: 'invalid_notification' });
+  if (typeof mail.email !== 'string' || mail.email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(mail.email) || typeof mail.eventId !== 'string' || !/^[A-Za-z0-9_-]{1,200}$/.test(mail.eventId) || typeof mail.subject !== 'string' || mail.subject.length > 250 || !/^\[(Trung tâm bồi dưỡng năng khiếu|Trung tâm bồi dưỡng năng khiếu|MC - YÊU CẦU DUYỆT GẤP)\]/.test(mail.subject) || typeof mail.body !== 'string' || mail.body.length > 26000 || (mail.htmlBody !== undefined && (typeof mail.htmlBody !== 'string' || mail.htmlBody.length > 150000))) return reply({ ok: false, reason: 'invalid_notification' });
   const lock = LockService.getScriptLock(); if (!lock.tryLock(10000)) return reply({ ok: false, reason: 'busy' });
   try {
     const eventKey = 'sent_notification_' + mail.eventId; if (properties.getProperty(eventKey)) return reply({ ok: true });
-    const message = { to: mail.email, name: 'Trung tâm bồi dưỡng Toán', subject: mail.subject, body: mail.body };
+    const message = { to: mail.email, name: 'Trung tâm bồi dưỡng năng khiếu', subject: mail.subject, body: mail.body };
     if (mail.htmlBody) message.htmlBody = mail.htmlBody;
     MailApp.sendEmail(message);
     properties.setProperty(eventKey, String(Date.now()));

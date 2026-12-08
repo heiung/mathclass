@@ -111,7 +111,7 @@ begin
     or exists (select 1 from public.mc_notice_files where notice_id = n.id and status <> 'stored') then
   raise exception 'notice files incomplete';
  end if;
- select coalesce(nullif(trim(display_name), ''), 'Ban Quản trị Trung tâm bồi dưỡng Toán') into v_sender
+ select coalesce(nullif(trim(display_name), ''), 'Ban Quản trị Trung tâm bồi dưỡng năng khiếu') into v_sender
  from public.mc_accounts where uid = p_actor_uid and status = 'active';
  if v_sender is null then raise exception 'author unavailable'; end if;
  if not exists (

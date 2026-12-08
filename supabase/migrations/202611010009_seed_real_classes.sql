@@ -1,5 +1,5 @@
 -- Copyright (c) 2026 HeiuNG. All Rights Reserved.
--- Migration 009: Khởi tạo danh mục Năm học & Lớp học thực tế cho Trung tâm bồi dưỡng Toán
+-- Migration 009: Khởi tạo danh mục Năm học & Lớp học thực tế cho Trung tâm bồi dưỡng năng khiếu
 -- Lịch học để trống ('') để Quản trị viên/Giáo viên phụ trách cập nhật sau qua giao diện quản trị.
 -- Dự án Supabase: demoprojectref000001 | Tài khoản dịch vụ: admin@example.com
 

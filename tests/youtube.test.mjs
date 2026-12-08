@@ -61,7 +61,7 @@ test('createGoogleYoutube verifies channel, starts unlisted resumable upload, up
     calls.push({ url, method: init.method || 'GET', headers: init.headers || {}, body: init.body });
     if (url.includes('/youtube/v3/channels')) {
       return Response.json({
-        items: [{ id: 'UCR5IB0Tdr6tbcqoCNE4c6hw', snippet: { title: 'Trung tâm bồi dưỡng Toán' }, status: { longUploadsStatus: 'allowed' } }]
+        items: [{ id: 'UCR5IB0Tdr6tbcqoCNE4c6hw', snippet: { title: 'Trung tâm bồi dưỡng năng khiếu' }, status: { longUploadsStatus: 'allowed' } }]
       });
     }
     if (url.includes('/upload/youtube/v3/videos') && init.method === 'POST' && ++startCount === 1) {

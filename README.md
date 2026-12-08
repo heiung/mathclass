@@ -1,4 +1,4 @@
-# Hệ thống Quản lý Học tập & Luyện đề — Trung tâm bồi dưỡng Toán
+# Hệ thống Quản lý Học tập & Luyện đề — Trung tâm bồi dưỡng năng khiếu
 
 Không gian học tập số và phòng luyện thi chuyên sâu môn Toán dành cho học sinh THCS & THPT (Khối 6 đến Khối 12), tích hợp sẵn **chế độ Demo tương tác ngay trên trình duyệt** bằng `localStorage`.
 
@@ -111,4 +111,4 @@ npm test
 ## Bản quyền
 
 Copyright (c) 2026 **HeiuNG**. All Rights Reserved.  
-Xem chi tiết tại tệp [LICENSE](LICENSE). Tên gọi **Trung tâm bồi dưỡng Toán** trong giao diện và dữ liệu mẫu chỉ phục vụ mục đích minh họa công khai.
+Xem chi tiết tại tệp [LICENSE](LICENSE). Tên gọi **Trung tâm bồi dưỡng năng khiếu** trong giao diện và dữ liệu mẫu chỉ phục vụ mục đích minh họa công khai.

@@ -1,5 +1,5 @@
 // Copyright (c) 2026 HeiuNG. All Rights Reserved.
-// Bộ trợ giúp thuần túy cho trang Tổng quan (/overview) — Trung tâm bồi dưỡng Toán
+// Bộ trợ giúp thuần túy cho trang Tổng quan (/overview) — Trung tâm bồi dưỡng năng khiếu
 // Tuân thủ nghiêm ngặt CSP (không dùng inline style) và múi giờ Việt Nam (Asia/Ho_Chi_Minh).
 
 import {

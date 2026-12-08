@@ -432,7 +432,7 @@ export function createInitialDemoState(nowMs = Date.now()) {
         body: 'Học sinh khối 10–12 đã có thể làm thử đề mẫu ngay trong mục Phòng luyện và xem đáp án chi tiết sau khi nộp.'
       }),
       created_at: nowMs - 86400000 * 2,
-      author_name: 'Ban Quản trị Trung tâm bồi dưỡng Toán',
+      author_name: 'Ban Quản trị Trung tâm bồi dưỡng năng khiếu',
       read_count: 3,
       media: []
     }
@@ -718,7 +718,7 @@ export function createInitialDemoState(nowMs = Date.now()) {
       parentPhone: '0900 000 302',
       parentRelation: 'father',
       studyStatus: 'Học sinh mới đăng ký bồi dưỡng',
-      referral: 'Website Trung tâm bồi dưỡng Toán',
+      referral: 'Website Trung tâm bồi dưỡng năng khiếu',
       status: 'pending',
       createdAt: nowMs - 7200000,
       photoUrl: ''
@@ -1952,7 +1952,7 @@ export function createDemoStore({ storage = null, now = () => Date.now() } = {})
       return jsonReply({
         schema: 'mc.personal-data-export.v1',
         exportedAt: new Date(nowTs).toISOString(),
-        system: 'Trung tâm bồi dưỡng Toán',
+        system: 'Trung tâm bồi dưỡng năng khiếu',
         legalBasis: 'Luật Bảo vệ dữ liệu cá nhân số 91/2025/QH15 & Nghị định số 356/2025/NĐ-CP',
         policyVersion: '1.2',
         account: {

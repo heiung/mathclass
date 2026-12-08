@@ -104,7 +104,7 @@ function createYoutubeConnectHandler({ flow, expires, run, onFinished, clock = D
           refresh: '5; url=https://mathcenter.example.com/app'
         });
         res.end(
-          '<!doctype html><html lang="vi"><meta charset="utf-8"><title>Kết nối YouTube thành công</title><p>Đã kiểm tra kênh YouTube và lưu cấu hình. Đang trở về website lớp.</p><p><a href="https://mathcenter.example.com/app">Mở website Trung tâm bồi dưỡng Toán</a></p></html>'
+          '<!doctype html><html lang="vi"><meta charset="utf-8"><title>Kết nối YouTube thành công</title><p>Đã kiểm tra kênh YouTube và lưu cấu hình. Đang trở về website lớp.</p><p><a href="https://mathcenter.example.com/app">Mở website Trung tâm bồi dưỡng năng khiếu</a></p></html>'
         );
         return;
       }
@@ -224,7 +224,7 @@ async function verifyYoutubeAndSmokeUpload(accessToken, { skipUploadTest = false
       stage = 'start_upload';
       const sessionUrl = await youtube.startResumableUpload({
         title: `MC Kiem thu YouTube ${Date.now()}`,
-        description: 'Video kiểm thử kết nối YouTube API cho Trung tâm bồi dưỡng Toán.',
+        description: 'Video kiểm thử kết nối YouTube API cho Trung tâm bồi dưỡng năng khiếu.',
         contentType: 'video/mp4',
         total: bytes.byteLength
       });

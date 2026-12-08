@@ -1,5 +1,5 @@
 /* ==========================================================================
-   TRUNG TÂM BỒI DƯỠNG TOÁN (MC) - ACADEMIC DESIGN SYSTEM 2.0
+   TRUNG TÂM BỒI DƯỠNG NĂNG KHIẾU (MC) - ACADEMIC DESIGN SYSTEM 2.0
    Built with UI/UX Pro Max Intelligence:
    - Swiss Modernism 2.0 + Academic Prestige
    - Color Palette: Logo Blue (#0B5CC9), Turquoise & Gold
@@ -46716,11 +46716,9 @@ button.mc-schedule-clear-btn:hover:not(:disabled) {
   }
 
   .workspace-drawer-brand-text strong {
-    font-size: 0.94rem;
-    line-height: 1.3;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    font-size: 0.88rem;
+    line-height: 1.25;
+    white-space: normal;
   }
 
   .workspace-drawer-brand-text span {
