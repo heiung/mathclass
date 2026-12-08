@@ -547,7 +547,7 @@ test('Bộ đề TEST (THPTQG, HSA, TSA) stores heavy packs, sources and dedupli
 
   // Verify Drive folder structure
   const folders = [...mock.objects.values()].filter((o) => o.mimeType === 'application/vnd.google-apps.folder');
-  assert.ok(folders.some((f) => f.name === 'Trung tâm bồi dưỡng năng khiếu'));
+  assert.ok(folders.some((f) => f.name === 'Lớp Toán năng khiếu'));
   assert.ok(folders.some((f) => f.name === 'Phòng luyện'));
   for (const label of ['THPTQG', 'HSA', 'TSA']) {
     assert.ok(folders.some((f) => f.name === label));
@@ -1185,13 +1185,13 @@ test('cold stage_drive_assets stays within <=26 DB+Drive calls while creating al
   const mock = createMockDrive();
 
   const rootFolderId = await mock.drive.reserveId();
-  await mock.drive.createFolder({ id: rootFolderId, parentId: 'root', name: 'Trung tâm bồi dưỡng năng khiếu' });
+  await mock.drive.createFolder({ id: rootFolderId, parentId: 'root', name: 'Lớp Toán năng khiếu' });
   const practiceRootId = await mock.drive.reserveId();
   await mock.drive.createFolder({ id: practiceRootId, parentId: rootFolderId, name: 'Phòng luyện' });
   const poolHsaId = await mock.drive.reserveId();
   await mock.drive.createFolder({ id: poolHsaId, parentId: practiceRootId, name: 'HSA' });
   baseDb.tables.mc_drive_folders.push(
-    { folder_key: 'mc-root', drive_folder_id: rootFolderId, parent_folder_id: 'root', folder_name: 'Trung tâm bồi dưỡng năng khiếu' },
+    { folder_key: 'mc-root', drive_folder_id: rootFolderId, parent_folder_id: 'root', folder_name: 'Lớp Toán năng khiếu' },
     { folder_key: 'practice:root', drive_folder_id: practiceRootId, parent_folder_id: rootFolderId, folder_name: 'Phòng luyện' },
     { folder_key: 'practice:pool:hsa', drive_folder_id: poolHsaId, parent_folder_id: practiceRootId, folder_name: 'HSA' }
   );
@@ -1311,13 +1311,13 @@ test('clean_orphan_drive_folders trashes only orphaned practice folders and pres
   const openDrive = async () => mock.drive;
 
   const rootId = await mock.drive.reserveId();
-  await mock.drive.createFolder({ id: rootId, parentId: 'root', name: 'Trung tâm bồi dưỡng năng khiếu' });
+  await mock.drive.createFolder({ id: rootId, parentId: 'root', name: 'Lớp Toán năng khiếu' });
   const practiceRootId = await mock.drive.reserveId();
   await mock.drive.createFolder({ id: practiceRootId, parentId: rootId, name: 'Phòng luyện' });
   const poolHsaId = await mock.drive.reserveId();
   await mock.drive.createFolder({ id: poolHsaId, parentId: practiceRootId, name: 'HSA' });
   db.tables.mc_drive_folders.push(
-    { folder_key: 'mc-root', drive_folder_id: rootId, parent_folder_id: 'root', folder_name: 'Trung tâm bồi dưỡng năng khiếu' },
+    { folder_key: 'mc-root', drive_folder_id: rootId, parent_folder_id: 'root', folder_name: 'Lớp Toán năng khiếu' },
     { folder_key: 'practice:root', drive_folder_id: practiceRootId, parent_folder_id: rootId, folder_name: 'Phòng luyện' },
     { folder_key: 'practice:pool:hsa', drive_folder_id: poolHsaId, parent_folder_id: practiceRootId, folder_name: 'HSA' }
   );
@@ -1388,7 +1388,7 @@ test('prune_non_docx_exam_sources trashes only temporary PDFs from File đề an
   const openDrive = async () => mock.drive;
 
   const rootId = await mock.drive.reserveId();
-  await mock.drive.createFolder({ id: rootId, parentId: 'root', name: 'Trung tâm bồi dưỡng năng khiếu' });
+  await mock.drive.createFolder({ id: rootId, parentId: 'root', name: 'Lớp Toán năng khiếu' });
   const practiceRootId = await mock.drive.reserveId();
   await mock.drive.createFolder({ id: practiceRootId, parentId: rootId, name: 'Phòng luyện' });
   const poolHsaId = await mock.drive.reserveId();

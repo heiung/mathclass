@@ -20,7 +20,7 @@ test('mail handler verifies signatures and refuses a replay', () => {
   assert.equal(call(data).ok, true);
   assert.equal(call(data).ok, false);
   assert.equal(sent.length, 1);
-  assert.equal(sent[0].name, 'Trung tâm bồi dưỡng năng khiếu');
+  assert.equal(sent[0].name, 'Lớp Toán năng khiếu');
   const expected = renderOtpEmail(data.code);
   assert.equal(sent[0].subject, expected.subject);
   assert.equal(sent[0].body, expected.body);

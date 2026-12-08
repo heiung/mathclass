@@ -43,9 +43,9 @@ function renderOtpEmail(code) {
   const instructions = 'Nhập mã dưới đây để hoàn tất đăng nhập vào cổng học tập.';
   const safetyNote = 'Không chia sẻ mã này. Nếu bạn không yêu cầu đăng nhập, hãy bỏ qua email này.';
   return {
-    subject: `[Trung tâm bồi dưỡng năng khiếu] ${title}`,
+    subject: `[Lớp Toán năng khiếu] ${title}`,
     body: [instructions, '', `Mã xác minh: ${code}`, 'Mã dùng một lần và có hiệu lực trong 5 phút.', '', safetyNote, '',
-      `Cổng học tập: ${LOGIN_URL}`, 'Ban Quản trị Trung tâm bồi dưỡng năng khiếu'].join('\n'),
+      `Cổng học tập: ${LOGIN_URL}`, 'Ban Quản trị Lớp Toán năng khiếu'].join('\n'),
     htmlBody: renderHtmlLayout({
       preheader: 'Mã dùng một lần và có hiệu lực trong 5 phút.',
       badgeText: 'Bảo mật tài khoản',
@@ -173,11 +173,11 @@ function parseNoticeEmailMeta(rawBody = '', rawTitle = '') {
 
 const templates = {
   parent_approval_notice: {
-    subject: '[Trung tâm bồi dưỡng năng khiếu] Đã duyệt tài khoản phụ huynh theo dõi {{class_name}}',
+    subject: '[Lớp Toán năng khiếu] Đã duyệt tài khoản phụ huynh theo dõi {{class_name}}',
     body: [
       'Kính gửi Quý phụ huynh,',
       '',
-      'Ban Quản trị Trung tâm bồi dưỡng năng khiếu trân trọng thông báo: Hồ sơ đăng ký tài khoản phụ huynh theo dõi học tập của học sinh {{full_name}} đã được phê duyệt chính thức.',
+      'Ban Quản trị Lớp Toán năng khiếu trân trọng thông báo: Hồ sơ đăng ký tài khoản phụ huynh theo dõi học tập của học sinh {{full_name}} đã được phê duyệt chính thức.',
       '',
       'THÔNG TIN LIÊN KẾT HỌC TẬP',
       '- Học sinh được liên kết: {{full_name}}',
@@ -194,7 +194,7 @@ const templates = {
       'Nếu thông tin học sinh được liên kết chưa chính xác, Quý phụ huynh vui lòng phản hồi hoặc liên hệ Quản trị viên để được kiểm tra và điều chỉnh kịp thời.',
       '',
       'Trân trọng,',
-      'Ban Quản trị — Trung tâm bồi dưỡng năng khiếu',
+      'Ban Quản trị — Lớp Toán năng khiếu',
       'Hỗ trợ kỹ thuật: lienhe@example.com'
     ].join('\n'),
     renderHtml(fields) {
@@ -231,11 +231,11 @@ const templates = {
   },
 
   lesson_reminder: {
-    subject: '[Trung tâm bồi dưỡng năng khiếu] Sắp đến giờ học {{class_name}} lúc {{starts_at}} ({{lesson_date}})',
+    subject: '[Lớp Toán năng khiếu] Sắp đến giờ học {{class_name}} lúc {{starts_at}} ({{lesson_date}})',
     body: [
       'Chào em {{full_name}},',
       '',
-      'Hệ thống Trung tâm bồi dưỡng năng khiếu nhắc em sắp đến giờ học định kỳ của {{class_name}}.',
+      'Hệ thống Lớp Toán năng khiếu nhắc em sắp đến giờ học định kỳ của {{class_name}}.',
       '',
       'THÔNG TIN BUỔI HỌC',
       '- Lớp học: {{class_name}}',
@@ -249,7 +249,7 @@ const templates = {
       'Xem thông tin lớp học và tài liệu buổi học tại: {{action_url}}',
       '',
       'Hiểu bản chất - Vững tư duy.',
-      'Ban Quản trị — Trung tâm bồi dưỡng năng khiếu'
+      'Ban Quản trị — Lớp Toán năng khiếu'
     ].join('\n'),
     renderHtml(fields) {
       const fullName = resolveField(fields, 'full_name');
@@ -274,7 +274,7 @@ const templates = {
   },
 
   attendance_saved: {
-    subject: '[Trung tâm bồi dưỡng năng khiếu] Kết quả điểm danh {{class_name}} ngày {{lesson_date}}',
+    subject: '[Lớp Toán năng khiếu] Kết quả điểm danh {{class_name}} ngày {{lesson_date}}',
     body: [
       'Kính gửi Quý phụ huynh và em {{student_name}},',
       '',
@@ -288,7 +288,7 @@ const templates = {
       '',
       `Lưu ý: ${attendanceTimeNote}`,
       '',
-      'Ban Quản trị — Trung tâm bồi dưỡng năng khiếu'
+      'Ban Quản trị — Lớp Toán năng khiếu'
     ].join('\n'),
     renderHtml(fields) {
       const student = resolveField(fields, 'student_name');
@@ -313,11 +313,11 @@ const templates = {
   },
 
   revision_request: {
-    subject: '[Trung tâm bồi dưỡng năng khiếu] Yêu cầu cập nhật thông tin hồ sơ đăng ký lớp học',
+    subject: '[Lớp Toán năng khiếu] Yêu cầu cập nhật thông tin hồ sơ đăng ký lớp học',
     body: [
       'Kính gửi Quý phụ huynh và em {{full_name}},',
       '',
-      'Ban Quản trị Trung tâm bồi dưỡng năng khiếu đã tiếp nhận hồ sơ đăng ký tham gia lớp học của em. Qua quá trình rà soát, Quản trị viên nhận thấy có một số thông tin cần được điều chỉnh hoặc bổ sung để việc xếp lớp và quản lý học tập được chính xác nhất.',
+      'Ban Quản trị Lớp Toán năng khiếu đã tiếp nhận hồ sơ đăng ký tham gia lớp học của em. Qua quá trình rà soát, Quản trị viên nhận thấy có một số thông tin cần được điều chỉnh hoặc bổ sung để việc xếp lớp và quản lý học tập được chính xác nhất.',
       '',
       'NỘI DUNG CẦN CẬP NHẬT / BỔ SUNG:',
       '----------------------------------------------------------------------',
@@ -332,7 +332,7 @@ const templates = {
       'Quản trị viên sẽ ưu tiên kiểm tra và kích hoạt tài khoản ngay khi nhận được hồ sơ cập nhật từ em.',
       '',
       'Trân trọng,',
-      'Ban Quản trị — Trung tâm bồi dưỡng năng khiếu',
+      'Ban Quản trị — Lớp Toán năng khiếu',
       'Hỗ trợ kỹ thuật: lienhe@example.com'
     ].join('\n'),
     renderHtml(fields) {
@@ -374,17 +374,17 @@ const templates = {
   },
 
   approval_notice: {
-    subject: '[Trung tâm bồi dưỡng năng khiếu] Thông báo: Hồ sơ đăng ký đã được phê duyệt thành công',
+    subject: '[Lớp Toán năng khiếu] Thông báo: Hồ sơ đăng ký đã được phê duyệt thành công',
     body: [
       'Kính gửi Quý phụ huynh và em {{full_name}},',
       '',
-      'Ban Quản trị Trung tâm bồi dưỡng năng khiếu trân trọng thông báo: Hồ sơ đăng ký tham gia lớp học của em đã được phê duyệt chính thức!',
+      'Ban Quản trị Lớp Toán năng khiếu trân trọng thông báo: Hồ sơ đăng ký tham gia lớp học của em đã được phê duyệt chính thức!',
       '',
       'THÔNG TIN LỚP HỌC ĐƯỢC PHÂN CÔNG',
       '- Học sinh: {{full_name}}',
       '- Lớp học: {{class_name}}',
       '- Năm học: {{school_year_name}}',
-      '- Giáo viên phụ trách môn Toán: Đội ngũ Giáo viên Trung tâm bồi dưỡng năng khiếu',
+      '- Giáo viên phụ trách môn Toán: Đội ngũ Giáo viên Lớp Toán năng khiếu',
       '- Lịch học định kỳ: {{schedule}}',
       '',
       'QUYỀN LỢI HỌC TẬP ĐÃ ĐƯỢC KÍCH HOẠT',
@@ -399,7 +399,7 @@ const templates = {
       'Kính chúc em một năm học môn Toán nhiều niềm vui, nắm vững bản chất và tự tin chinh phục mọi kỳ thi!',
       '',
       'Trân trọng,',
-      'Ban Quản trị — Trung tâm bồi dưỡng năng khiếu',
+      'Ban Quản trị — Lớp Toán năng khiếu',
       'Hỗ trợ kỹ thuật: lienhe@example.com'
     ].join('\n'),
     renderHtml(fields) {
@@ -440,7 +440,7 @@ const templates = {
   urgent_admin_alert: {
     subject: '[MC - YÊU CẦU DUYỆT GẤP] Học sinh {{full_name}} xin vào lớp {{class_name}}',
     body: [
-      'Kính gửi Quản trị viên Trung tâm bồi dưỡng năng khiếu,',
+      'Kính gửi Quản trị viên Lớp Toán năng khiếu,',
       '',
       'Hệ thống vừa ghi nhận yêu cầu ưu tiên xét duyệt hồ sơ đăng ký lớp học:',
       '',
@@ -454,7 +454,7 @@ const templates = {
       ENROLLMENTS_URL,
       '',
       'Trân trọng,',
-      'Hệ thống thông báo tự động — Trung tâm bồi dưỡng năng khiếu'
+      'Hệ thống thông báo tự động — Lớp Toán năng khiếu'
     ].join('\n'),
     renderHtml(fields) {
       const fullName = resolveField(fields, 'full_name');
@@ -467,7 +467,7 @@ const templates = {
         badgeBg: '#fee2e2',
         badgeColor: '#991b1b',
         title: `Yêu cầu ưu tiên duyệt hồ sơ: ${fullName}`,
-        greetingHtml: 'Kính gửi <strong>Quản trị viên Trung tâm bồi dưỡng năng khiếu</strong>,',
+        greetingHtml: 'Kính gửi <strong>Quản trị viên Lớp Toán năng khiếu</strong>,',
         leadHtml: 'Học sinh hoặc phụ huynh đã yêu cầu ưu tiên xem xét hồ sơ đang chờ duyệt.',
         infoTitle: 'Tóm tắt hồ sơ chờ duyệt',
         infoRows: [
@@ -483,9 +483,9 @@ const templates = {
   },
 
   staff_request: {
-    subject: '[Trung tâm bồi dưỡng năng khiếu] Yêu cầu tài khoản {{role_label}} — {{full_name}}',
+    subject: '[Lớp Toán năng khiếu] Yêu cầu tài khoản {{role_label}} — {{full_name}}',
     body: [
-      'Kính gửi Quản trị viên Trung tâm bồi dưỡng năng khiếu,',
+      'Kính gửi Quản trị viên Lớp Toán năng khiếu,',
       '',
       'Một tài khoản đã xác minh email vừa gửi yêu cầu được xét duyệt vai trò {{role_label}} trên hệ thống.',
       '',
@@ -498,7 +498,7 @@ const templates = {
       ADMIN_STAFF_URL,
       '',
       'Trân trọng,',
-      'Hệ thống thông báo tự động — Trung tâm bồi dưỡng năng khiếu'
+      'Hệ thống thông báo tự động — Lớp Toán năng khiếu'
     ].join('\n'),
     renderHtml(fields) {
       const fullName = resolveField(fields, 'full_name');
@@ -510,7 +510,7 @@ const templates = {
         badgeBg: '#ede9fe',
         badgeColor: '#5b21b6',
         title: `Yêu cầu phê duyệt tài khoản ${roleLabel}`,
-        greetingHtml: 'Kính gửi <strong>Quản trị viên Trung tâm bồi dưỡng năng khiếu</strong>,',
+        greetingHtml: 'Kính gửi <strong>Quản trị viên Lớp Toán năng khiếu</strong>,',
         leadHtml: 'Người yêu cầu đã xác minh địa chỉ email. Vui lòng xem hồ sơ trước khi cấp quyền.',
         infoTitle: 'Thông tin người yêu cầu',
         infoRows: [
@@ -526,7 +526,7 @@ const templates = {
   },
 
   class_notice: {
-    subject: '[Trung tâm bồi dưỡng năng khiếu] Thông báo mới {{class_name}}: {{short_title}}',
+    subject: '[Lớp Toán năng khiếu] Thông báo mới {{class_name}}: {{short_title}}',
     body: [
       'Chào em {{student_name}},',
       '',
@@ -546,13 +546,13 @@ const templates = {
       '',
       'Xem thông báo và tệp đính kèm tại: {{notice_url}}',
       '',
-      'Ban Quản trị — Trung tâm bồi dưỡng năng khiếu',
+      'Ban Quản trị — Lớp Toán năng khiếu',
       'Hỗ trợ kỹ thuật: lienhe@example.com'
     ].join('\n'),
     renderHtml(fields) {
       const studentName = resolveField(fields, 'student_name') || 'em';
       const className = resolveField(fields, 'class_name');
-      const senderName = resolveField(fields, 'sender_name') || 'Giáo viên Trung tâm bồi dưỡng năng khiếu';
+      const senderName = resolveField(fields, 'sender_name') || 'Giáo viên Lớp Toán năng khiếu';
       const postedAt = resolveField(fields, 'posted_at') || 'Vừa đăng';
       const noticeTitle = resolveField(fields, 'notice_title') || 'Thông báo mới';
       const cleanBody = resolveField(fields, 'clean_body');
@@ -590,11 +590,11 @@ const templates = {
   },
 
   assignment_posted: {
-    subject: '[Trung tâm bồi dưỡng năng khiếu] Bài tập về nhà {{class_name}}: {{short_title}}',
+    subject: '[Lớp Toán năng khiếu] Bài tập về nhà {{class_name}}: {{short_title}}',
     body: [
       '{{greeting_text}}',
       '',
-      '{{sender_name}} vừa đăng tải bài tập về nhà mới cho {{class_name}} trên Cổng Học Tập Trung tâm bồi dưỡng năng khiếu.',
+      '{{sender_name}} vừa đăng tải bài tập về nhà mới cho {{class_name}} trên Cổng Học Tập Lớp Toán năng khiếu.',
       '',
       'THÔNG TIN BÀI TẬP',
       '- Lớp học: {{class_name}}',
@@ -615,12 +615,12 @@ const templates = {
       'Xem chi tiết đề bài & tài liệu đính kèm tại: {{action_url}}',
       '',
       'Trân trọng,',
-      'Thầy/Cô — Trung tâm bồi dưỡng năng khiếu',
+      'Thầy/Cô — Lớp Toán năng khiếu',
       'Hỗ trợ kỹ thuật: lienhe@example.com'
     ].join('\n'),
     renderHtml(fields) {
       const className = resolveField(fields, 'class_name');
-      const senderName = resolveField(fields, 'sender_name') || 'Thầy/Cô Trung tâm bồi dưỡng năng khiếu';
+      const senderName = resolveField(fields, 'sender_name') || 'Thầy/Cô Lớp Toán năng khiếu';
       const assignmentTitle = resolveField(fields, 'assignment_title') || 'Bài tập về nhà';
       const sessionLabel = resolveField(fields, 'session_label');
       const postedAt = resolveField(fields, 'posted_at') || 'Vừa đăng';
@@ -659,11 +659,11 @@ const templates = {
   },
 
   assignment_review: {
-    subject: '[Trung tâm bồi dưỡng năng khiếu] Kết quả bài tập {{class_name}} — {{short_student}} ({{status_label}})',
+    subject: '[Lớp Toán năng khiếu] Kết quả bài tập {{class_name}} — {{short_student}} ({{status_label}})',
     body: [
       '{{greeting_text}}',
       '',
-      'Thầy/Cô Trung tâm bồi dưỡng năng khiếu trân trọng thông báo kết quả kiểm tra bài tập về nhà của em {{student_name}} tại {{class_name}}.',
+      'Thầy/Cô Lớp Toán năng khiếu trân trọng thông báo kết quả kiểm tra bài tập về nhà của em {{student_name}} tại {{class_name}}.',
       '',
       'KẾT QUẢ KIỂM TRA BÀI TẬP: {{status_label}}',
       '{{status_detail}}',
@@ -678,7 +678,7 @@ const templates = {
       'Xem lại đề bài và nhận xét chi tiết trên cổng học tập: {{action_url}}',
       '',
       'Trân trọng,',
-      'Thầy/Cô — Trung tâm bồi dưỡng năng khiếu',
+      'Thầy/Cô — Lớp Toán năng khiếu',
       'Hỗ trợ kỹ thuật: lienhe@example.com'
     ].join('\n'),
     renderHtml(fields) {
@@ -686,7 +686,7 @@ const templates = {
       const className = resolveField(fields, 'class_name');
       const assignmentTitle = resolveField(fields, 'assignment_title') || 'Bài tập về nhà';
       const sessionLabel = resolveField(fields, 'session_label');
-      const reviewerName = resolveField(fields, 'reviewer_name') || 'Thầy/Cô Trung tâm bồi dưỡng năng khiếu';
+      const reviewerName = resolveField(fields, 'reviewer_name') || 'Thầy/Cô Lớp Toán năng khiếu';
       const reviewedAt = resolveField(fields, 'reviewed_at') || 'Vừa cập nhật';
       const reviewNote = resolveField(fields, 'review_note');
       const statusCfg = fields._reviewStyle || assignmentReviewStatusConfig.complete;
@@ -726,17 +726,17 @@ const templates = {
         calloutHtml,
         ctaLabel: 'Xem bài tập & nhận xét',
         ctaUrl: resolveField(fields, 'action_url') || buildAssignmentActionUrl(fields),
-        footerNote: 'Email được gửi riêng theo đúng kết quả kiểm tra và nhận xét của từng học sinh trên hệ thống Trung tâm bồi dưỡng năng khiếu.'
+        footerNote: 'Email được gửi riêng theo đúng kết quả kiểm tra và nhận xét của từng học sinh trên hệ thống Lớp Toán năng khiếu.'
       });
     }
   },
 
   data_rights_ack: {
-    subject: '[Trung tâm bồi dưỡng năng khiếu] Đã tiếp nhận yêu cầu dữ liệu cá nhân ({{request_code}})',
+    subject: '[Lớp Toán năng khiếu] Đã tiếp nhận yêu cầu dữ liệu cá nhân ({{request_code}})',
     body: [
       'Kính gửi {{full_name}},',
       '',
-      'Ban Quản trị Trung tâm bồi dưỡng năng khiếu xác nhận đã tiếp nhận yêu cầu thực hiện quyền đối với dữ liệu cá nhân của bạn trên hệ thống.',
+      'Ban Quản trị Lớp Toán năng khiếu xác nhận đã tiếp nhận yêu cầu thực hiện quyền đối với dữ liệu cá nhân của bạn trên hệ thống.',
       '',
       'THÔNG TIN PHIẾU YÊU CẦU',
       '- Mã phiếu: {{request_code}}',
@@ -751,7 +751,7 @@ const templates = {
       SETTINGS_PRIVACY_URL,
       '',
       'Trân trọng,',
-      'Ban Quản trị Trung tâm bồi dưỡng năng khiếu'
+      'Ban Quản trị Lớp Toán năng khiếu'
     ].join('\n'),
     renderHtml(fields) {
       const fullName = resolveField(fields, 'full_name') || 'Quý thành viên';
@@ -767,7 +767,7 @@ const templates = {
         badgeColor: '#0b5cc9',
         title: `Đã tiếp nhận yêu cầu (${requestCode})`,
         greetingHtml: `Kính gửi <strong>${escapeHtml(fullName)}</strong>,`,
-        leadHtml: 'Ban Quản trị Trung tâm bồi dưỡng năng khiếu xác nhận đã tiếp nhận yêu cầu của bạn theo đúng quy trình phản hồi trong 02 ngày làm việc (Điều 5 Nghị định 356/2025/NĐ-CP).',
+        leadHtml: 'Ban Quản trị Lớp Toán năng khiếu xác nhận đã tiếp nhận yêu cầu của bạn theo đúng quy trình phản hồi trong 02 ngày làm việc (Điều 5 Nghị định 356/2025/NĐ-CP).',
         infoTitle: 'Chi tiết phiếu tiếp nhận',
         infoRows: [
           { label: 'Mã phiếu', value: requestCode },
@@ -780,15 +780,15 @@ const templates = {
           : '',
         ctaLabel: 'Theo dõi trạng thái tại Tài khoản cá nhân',
         ctaUrl: SETTINGS_PRIVACY_URL,
-        footerNote: 'Email xác nhận tự động từ hệ thống Trung tâm bồi dưỡng năng khiếu.'
+        footerNote: 'Email xác nhận tự động từ hệ thống Lớp Toán năng khiếu.'
       });
     }
   },
 
   data_rights_admin_alert: {
-    subject: '[Trung tâm bồi dưỡng năng khiếu] Yêu cầu quyền dữ liệu mới: {{short_type}} — {{short_name}}',
+    subject: '[Lớp Toán năng khiếu] Yêu cầu quyền dữ liệu mới: {{short_type}} — {{short_name}}',
     body: [
-      'Kính gửi Quản trị viên Trung tâm bồi dưỡng năng khiếu,',
+      'Kính gửi Quản trị viên Lớp Toán năng khiếu,',
       '',
       'Hệ thống vừa tiếp nhận một phiếu yêu cầu quyền dữ liệu cá nhân cần đối chiếu và xử lý:',
       '',
@@ -807,7 +807,7 @@ const templates = {
       ENROLLMENTS_URL,
       '',
       'Trân trọng,',
-      'Hệ thống thông báo tự động — Trung tâm bồi dưỡng năng khiếu'
+      'Hệ thống thông báo tự động — Lớp Toán năng khiếu'
     ].join('\n'),
     renderHtml(fields) {
       const fullName = resolveField(fields, 'full_name') || 'Thành viên';
@@ -824,7 +824,7 @@ const templates = {
         badgeBg: '#fef3c7',
         badgeColor: '#92400e',
         title: `Phiếu yêu cầu mới (${requestCode})`,
-        greetingHtml: 'Kính gửi <strong>Quản trị viên Trung tâm bồi dưỡng năng khiếu</strong>,',
+        greetingHtml: 'Kính gửi <strong>Quản trị viên Lớp Toán năng khiếu</strong>,',
         leadHtml: 'Thành viên vừa gửi phiếu yêu cầu thực hiện quyền dữ liệu cá nhân trên hệ thống. Vui lòng đối chiếu trước khi xác nhận thực thi.',
         infoTitle: 'Tóm tắt phiếu yêu cầu',
         infoRows: [
@@ -846,11 +846,11 @@ const templates = {
   },
 
   data_rights_resolved: {
-    subject: '[Trung tâm bồi dưỡng năng khiếu] Kết quả xử lý yêu cầu dữ liệu cá nhân ({{request_code}})',
+    subject: '[Lớp Toán năng khiếu] Kết quả xử lý yêu cầu dữ liệu cá nhân ({{request_code}})',
     body: [
       'Kính gửi {{full_name}},',
       '',
-      'Ban Quản trị Trung tâm bồi dưỡng năng khiếu thông báo kết quả xử lý phiếu yêu cầu quyền dữ liệu cá nhân của bạn:',
+      'Ban Quản trị Lớp Toán năng khiếu thông báo kết quả xử lý phiếu yêu cầu quyền dữ liệu cá nhân của bạn:',
       '',
       'KẾT QUẢ XỬ LÝ',
       '- Mã phiếu: {{request_code}}',
@@ -862,7 +862,7 @@ const templates = {
       'Nếu cần hỗ trợ thêm, vui lòng liên hệ Ban Quản trị qua email lienhe@example.com.',
       '',
       'Trân trọng,',
-      'Ban Quản trị Trung tâm bồi dưỡng năng khiếu'
+      'Ban Quản trị Lớp Toán năng khiếu'
     ].join('\n'),
     renderHtml(fields) {
       const fullName = resolveField(fields, 'full_name') || 'Quý thành viên';
@@ -880,8 +880,8 @@ const templates = {
         title: `Kết quả yêu cầu dữ liệu (${requestCode})`,
         greetingHtml: `Kính gửi <strong>${escapeHtml(fullName)}</strong>,`,
         leadHtml: isApproved
-          ? 'Ban Quản trị Trung tâm bồi dưỡng năng khiếu đã đối chiếu và hoàn tất xử lý yêu cầu quyền dữ liệu cá nhân của bạn.'
-          : 'Ban Quản trị Trung tâm bồi dưỡng năng khiếu đã xem xét yêu cầu của bạn và cần bổ sung thông tin hoặc có phản hồi như bên dưới.',
+          ? 'Ban Quản trị Lớp Toán năng khiếu đã đối chiếu và hoàn tất xử lý yêu cầu quyền dữ liệu cá nhân của bạn.'
+          : 'Ban Quản trị Lớp Toán năng khiếu đã xem xét yêu cầu của bạn và cần bổ sung thông tin hoặc có phản hồi như bên dưới.',
         infoTitle: 'Thông tin kết quả',
         infoRows: [
           { label: 'Mã phiếu', value: requestCode },
@@ -892,7 +892,7 @@ const templates = {
         calloutHtml: adminNote
           ? `<div style="padding:12px 14px;border-radius:10px;background:#f8fafc;border:1px solid #cbd5e1;color:#0f172a;font-size:14px;line-height:1.6;"><strong>Phản hồi từ Ban Quản trị:</strong><br>${escapeHtml(adminNote).replace(/\n/g, '<br>')}</div>`
           : '',
-        ctaLabel: isApproved && fields?.request_type === 'delete_account' ? 'Về trang giới thiệu Trung tâm bồi dưỡng năng khiếu' : 'Xem tại Tài khoản cá nhân',
+        ctaLabel: isApproved && fields?.request_type === 'delete_account' ? 'Về trang giới thiệu Lớp Toán năng khiếu' : 'Xem tại Tài khoản cá nhân',
         ctaUrl: isApproved && fields?.request_type === 'delete_account' ? SITE_URL : SETTINGS_PRIVACY_URL,
         footerNote: 'Email thông báo kết quả xử lý theo Luật Bảo vệ dữ liệu cá nhân số 91/2025/QH15.'
       });
@@ -900,11 +900,11 @@ const templates = {
   },
 
   guardian_consent_notice: {
-    subject: '[Trung tâm bồi dưỡng năng khiếu] Thông báo xác nhận hồ sơ học tập của em {{short_student}}',
+    subject: '[Lớp Toán năng khiếu] Thông báo xác nhận hồ sơ học tập của em {{short_student}}',
     body: [
       'Kính gửi Quý phụ huynh {{parent_name}},',
       '',
-      'Hệ thống Trung tâm bồi dưỡng năng khiếu thông báo em {{student_name}} (ngày sinh: {{date_of_birth}}) vừa nộp hồ sơ đăng ký tham gia lớp {{class_name}} tại https://mathcenter.example.com.',
+      'Hệ thống Lớp Toán năng khiếu thông báo em {{student_name}} (ngày sinh: {{date_of_birth}}) vừa nộp hồ sơ đăng ký tham gia lớp {{class_name}} tại https://mathcenter.example.com.',
       '',
       'THÔNG TIN HỒ SƠ ĐÃ GHI NHẬN',
       '- Học sinh: {{student_name}}',
@@ -917,7 +917,7 @@ const templates = {
       'Nếu Quý phụ huynh chưa đồng ý, muốn điều chỉnh thông tin hoặc yêu cầu hủy hồ sơ, vui lòng phản hồi trực tiếp qua email lienhe@example.com hoặc liên hệ trực tiếp Ban Quản trị.',
       '',
       'Trân trọng,',
-      'Ban Quản trị — Trung tâm bồi dưỡng năng khiếu'
+      'Ban Quản trị — Lớp Toán năng khiếu'
     ].join('\n'),
     renderHtml(fields) {
       const parentName = resolveField(fields, 'parent_name') || 'Quý phụ huynh';
@@ -928,13 +928,13 @@ const templates = {
       const parentPhone = resolveField(fields, 'parent_phone') || '—';
       const isUnder16Flag = Boolean(fields?.under16);
       return renderHtmlLayout({
-        preheader: `Thông báo đăng ký hồ sơ học tập của em ${studentName} tại Trung tâm bồi dưỡng năng khiếu.`,
+        preheader: `Thông báo đăng ký hồ sơ học tập của em ${studentName} tại Lớp Toán năng khiếu.`,
         badgeText: isUnder16Flag ? 'Xác nhận phụ huynh (HS dưới 16 tuổi)' : 'Thông báo phụ huynh',
         badgeBg: isUnder16Flag ? '#fef3c7' : '#e0f2fe',
         badgeColor: isUnder16Flag ? '#92400e' : '#0369a1',
         title: 'Thông báo hồ sơ đăng ký học tập',
         greetingHtml: `Kính gửi Quý phụ huynh <strong>${escapeHtml(parentName)}</strong>,`,
-        leadHtml: `Hệ thống Trung tâm bồi dưỡng năng khiếu vừa tiếp nhận hồ sơ đăng ký vào lớp <strong>${escapeHtml(className)}</strong> của em <strong>${escapeHtml(studentName)}</strong>.`,
+        leadHtml: `Hệ thống Lớp Toán năng khiếu vừa tiếp nhận hồ sơ đăng ký vào lớp <strong>${escapeHtml(className)}</strong> của em <strong>${escapeHtml(studentName)}</strong>.`,
         infoTitle: 'Thông tin hồ sơ đăng ký',
         infoRows: [
           { label: 'Học sinh', value: studentName },
@@ -1003,7 +1003,7 @@ function renderNotification(type, fields = {}) {
   } else if (type === 'assignment_posted') {
     const className = resolveField(fields, 'class_name') || 'Lớp học';
     const rawTitle = String(fields.assignment_title || '').replace(/\s+/g, ' ').trim() || 'Bài tập về nhà';
-    const prefixLen = (`[Trung tâm bồi dưỡng năng khiếu] Bài tập về nhà ${className}: `).length;
+    const prefixLen = (`[Lớp Toán năng khiếu] Bài tập về nhà ${className}: `).length;
     const maxShort = Math.max(20, Math.min(120, 235 - prefixLen));
     const shortTitle = truncateTextSingleLine(rawTitle, maxShort);
     const studentName = resolveField(fields, 'student_name') || 'em';
@@ -1016,7 +1016,7 @@ function renderNotification(type, fields = {}) {
     const instructionsDisplay = cleanInstructions || (attachments.length
       ? 'Học sinh xem và hoàn thành các bài tập trong phiếu bài tập đính kèm.'
       : 'Vui lòng truy cập cổng học tập để xem chi tiết yêu cầu bài tập.');
-    const senderName = resolveField(fields, 'sender_name') || 'Thầy/Cô Trung tâm bồi dưỡng năng khiếu';
+    const senderName = resolveField(fields, 'sender_name') || 'Thầy/Cô Lớp Toán năng khiếu';
     const postedAt = resolveField(fields, 'posted_at') || 'Vừa đăng';
     const actionUrl = resolveField(fields, 'action_url') || buildAssignmentActionUrl(fields);
     fields = {
@@ -1042,13 +1042,13 @@ function renderNotification(type, fields = {}) {
     const statusCfg = assignmentReviewStatusConfig[statusKey];
     const className = resolveField(fields, 'class_name') || 'Lớp học';
     const studentName = resolveField(fields, 'student_name') || 'Học sinh';
-    const prefixLen = (`[Trung tâm bồi dưỡng năng khiếu] Kết quả bài tập ${className} —  (${statusCfg.label})`).length;
+    const prefixLen = (`[Lớp Toán năng khiếu] Kết quả bài tập ${className} —  (${statusCfg.label})`).length;
     const maxStudent = Math.max(16, Math.min(80, 235 - prefixLen));
     const shortStudent = truncateTextSingleLine(studentName, maxStudent);
     const greeting = buildRecipientGreeting(fields.recipient_role, studentName);
     const sessionLabel = resolveField(fields, 'session_label');
     const assignmentTitle = String(fields.assignment_title || '').replace(/\s+/g, ' ').trim() || 'Bài tập về nhà';
-    const reviewerName = resolveField(fields, 'reviewer_name') || 'Thầy/Cô Trung tâm bồi dưỡng năng khiếu';
+    const reviewerName = resolveField(fields, 'reviewer_name') || 'Thầy/Cô Lớp Toán năng khiếu';
     const reviewedAt = resolveField(fields, 'reviewed_at') || 'Vừa cập nhật';
     const reviewNote = String(fields.review_note || '').trim();
     const actionUrl = resolveField(fields, 'action_url') || buildAssignmentActionUrl(fields);
@@ -1077,7 +1077,7 @@ function renderNotification(type, fields = {}) {
     const parsed = parseNoticeEmailMeta(fields.notice_body, fields.notice_title);
     const className = resolveField(fields, 'class_name');
     const rawTitle = String(fields.notice_title || '').replace(/\s+/g, ' ').trim() || 'Thông báo lớp học';
-    const prefixLen = (`[Trung tâm bồi dưỡng năng khiếu] Thông báo mới ${className}: `).length;
+    const prefixLen = (`[Lớp Toán năng khiếu] Thông báo mới ${className}: `).length;
     const maxShort = Math.max(20, Math.min(120, 240 - prefixLen));
     const shortTitle = rawTitle.length > maxShort ? `${rawTitle.slice(0, maxShort - 1)}…` : rawTitle;
     const rawCleanBody = parsed.cleanBody || rawTitle;
@@ -1091,7 +1091,7 @@ function renderNotification(type, fields = {}) {
     fields = {
       ...fields,
       student_name: resolveField(fields, 'student_name') || 'em',
-      sender_name: resolveField(fields, 'sender_name') || 'Giáo viên Trung tâm bồi dưỡng năng khiếu',
+      sender_name: resolveField(fields, 'sender_name') || 'Giáo viên Lớp Toán năng khiếu',
       posted_at: resolveField(fields, 'posted_at') || 'Vừa đăng',
       notice_title: rawTitle,
       short_title: shortTitle,

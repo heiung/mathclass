@@ -1,6 +1,6 @@
 # Hướng dẫn Cài đặt & Kết nối Hạ tầng
 
-Tài liệu này hướng dẫn cấu hình hệ thống **Trung tâm bồi dưỡng năng khiếu** từ mã nguồn sạch.
+Tài liệu này hướng dẫn cấu hình hệ thống **Lớp Toán năng khiếu** từ mã nguồn sạch.
 
 ## 1. Chạy ngay ở chế độ Demo (Không cần Backend)
 

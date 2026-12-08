@@ -314,7 +314,7 @@ export function buildAiExamPrompt({
   const fileSlug = `${spec.shortLabel}_Ma_${cleanCode.replace(/[^A-Za-z0-9_-]+/g, '_') || '01'}`;
 
   return [
-    `Bạn là chuyên gia biên tập và chuẩn hóa đề thi cho hệ thống Trung tâm bồi dưỡng năng khiếu (MC) theo chuẩn form ${spec.fullLabel}.`,
+    `Bạn là chuyên gia biên tập và chuẩn hóa đề thi cho hệ thống Lớp Toán năng khiếu (MC) theo chuẩn form ${spec.fullLabel}.`,
     '',
     '### 1. NHIỆM VỤ & TỆP ĐẦU VÀO',
     sourceInstruction,

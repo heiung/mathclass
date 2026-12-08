@@ -1,6 +1,6 @@
 // Copyright (c) 2026 HeiuNG. All Rights Reserved.
 // Giao diện Phòng luyện 3 Giai đoạn (THPTQG · HSA · TSA) & Hệ thống Đăng tải Đề Word (.docx)
-// Thương hiệu: Trung tâm bồi dưỡng năng khiếu ([MC]) — 100% Light Mode
+// Thương hiệu: Lớp Toán năng khiếu ([MC]) — 100% Light Mode
 import { withBasePath } from '../../lib/base-path.mjs';
 import { parseForumMath, renderForumFormula, sanitizeLegacyForumText } from '../forum/forum-math.mjs';
 import { tryRenderVariationOrSignTable } from '../../components/math-variation-table.mjs';

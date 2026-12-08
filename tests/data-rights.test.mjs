@@ -247,7 +247,7 @@ test('notification templates render valid Apps Script subjects for data rights e
     ['data_rights_resolved', { full_name: 'Nguyễn Minh Quân', request_code: 'DR-123456', request_type: 'delete_account', type_label: 'Xóa tài khoản', decision: 'approve', decision_label: 'Đã hoàn tất', resolved_at: '06/12/2026', admin_note: 'Đã xóa sạch dữ liệu' }]
   ]) {
     const mail = templates.renderNotification(type, fields);
-    assert.match(mail.subject, /^\[Trung tâm bồi dưỡng năng khiếu\]/, `${type} subject must match Apps Script allowlist`);
+    assert.match(mail.subject, /^\[Lớp Toán năng khiếu\]/, `${type} subject must match Apps Script allowlist`);
     assert.ok(mail.subject.length <= 250);
     assert.ok(mail.body.length > 20 && mail.htmlBody.includes('DR-123456'));
   }

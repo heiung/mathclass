@@ -18,7 +18,7 @@ export function createDriveConnectHandler({flow,expires,run,onFinished,clock=Dat
    }
    if(outcome==='success'){
     res.writeHead(200,{'content-type':'text/html; charset=utf-8','cache-control':'no-store','referrer-policy':'no-referrer','x-content-type-options':'nosniff','content-security-policy':"default-src 'none'; base-uri 'none'; frame-ancestors 'none'",refresh:'5; url=https://mathcenter.example.com/app'});
-    res.end('<!doctype html><html lang="vi"><meta charset="utf-8"><title>Kết nối Drive thành công</title><p>Đã kiểm tra kết nối Drive. Đang trở về website lớp.</p><p><a href="https://mathcenter.example.com/app">Mở website Trung tâm bồi dưỡng năng khiếu</a></p></html>');return;
+    res.end('<!doctype html><html lang="vi"><meta charset="utf-8"><title>Kết nối Drive thành công</title><p>Đã kiểm tra kết nối Drive. Đang trở về website lớp.</p><p><a href="https://mathcenter.example.com/app">Mở website Lớp Toán năng khiếu</a></p></html>');return;
    }
    page(res,200,'Chưa hoàn tất kết nối. Hãy quay lại Codex.');return;
   }

@@ -1768,9 +1768,7 @@ footer {
     height: 34px;
   }
   .brand strong {
-    font-size: clamp(0.76rem, 3.55vw, 0.86rem);
-    white-space: normal;
-    line-height: 1.22;
+    font-size: 0.88rem;
     overflow: visible;
     text-overflow: clip;
   }
@@ -2198,7 +2196,7 @@ body.mc-devtools-locked dialog[open]::backdrop {
   background: #e3efff;
   border-color: #93bcf5;
 }
-@media (max-width: 1280px) {
+@media (max-width: 1240px) {
   .header-demo-action {
     display: none;
   }

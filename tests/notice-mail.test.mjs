@@ -101,7 +101,7 @@ test('class_notice template strips metadata prefix, renders safe HTML, and fits 
     posted_at: '19:10 16/11/2026'
   });
 
-  assert.match(mail.subject, /^\[Trung tâm bồi dưỡng năng khiếu\] Thông báo mới Lớp 12A:/);
+  assert.match(mail.subject, /^\[Lớp Toán năng khiếu\] Thông báo mới Lớp 12A:/);
   assert.ok(mail.subject.length <= 250, `subject length=${mail.subject.length}`);
   assert.ok(mail.body.includes(longBody.trim()));
   assert.ok(mail.body.length <= 26000, `body length=${mail.body.length}`);
@@ -187,7 +187,7 @@ test('adding a class notice by admin, teacher, or authorized assistant delivers 
     assert.equal(db.notices.length, 1);
     assert.deepEqual(sent.map(m => m.to).sort(), ['linh@example.invalid', 'quan@example.invalid']);
     for (const msg of sent) {
-      assert.match(msg.subject, /^\[Trung tâm bồi dưỡng năng khiếu\] Thông báo mới Lớp 12A:/);
+      assert.match(msg.subject, /^\[Lớp Toán năng khiếu\] Thông báo mới Lớp 12A:/);
       assert.doesNotMatch(msg.body, /\[\[mc-notice:/);
       assert.doesNotMatch(msg.htmlBody, /\[\[mc-notice:/);
       assert.ok(msg.htmlBody.includes('Kiểm tra &amp; Đánh giá'));

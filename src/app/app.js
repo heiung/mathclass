@@ -1851,7 +1851,7 @@ function showStaffConfirmation(role) {
       el(
         'span',
         {},
-        'Tôi đồng ý để Trung tâm bồi dưỡng năng khiếu xử lý họ tên, email, phân công giảng dạy và nhật ký thao tác vận hành lớp học theo ',
+        'Tôi đồng ý để Lớp Toán năng khiếu xử lý họ tên, email, phân công giảng dạy và nhật ký thao tác vận hành lớp học theo ',
         el('a', {href: withBasePath('/chinh-sach-bao-mat.html'), target: '_blank', rel: 'noopener', text: 'Chính sách bảo vệ dữ liệu cá nhân'}),
         '.'
       )
@@ -2001,7 +2001,7 @@ async function showOnboardingForm(existingData = null, isRevision = false, selec
   }
   panel.append(
     el('div', {class: 'auth-header'},
-      el('h1', {text: isRevision ? 'Hoàn thiện hồ sơ học tập' : 'Đăng ký tham gia Trung tâm bồi dưỡng năng khiếu'}),
+      el('h1', {text: isRevision ? 'Hoàn thiện hồ sơ học tập' : 'Đăng ký tham gia Lớp Toán năng khiếu'}),
       el('p', {
         class: 'muted',
         text: isRevision
@@ -2161,7 +2161,7 @@ async function showOnboardingForm(existingData = null, isRevision = false, selec
   const consentPrivacyLabel = el('label', {class: 'consent-check'},
     consentPrivacyInput,
     el('span', {},
-      'Tôi đồng ý để Trung tâm bồi dưỡng năng khiếu thu thập, xử lý thông tin hồ sơ, ',
+      'Tôi đồng ý để Lớp Toán năng khiếu thu thập, xử lý thông tin hồ sơ, ',
       el('strong', {text: 'ảnh chân dung nhận diện (nếu tải lên)'}),
       ', thông tin liên hệ gia đình, điểm danh, kết quả học tập và nhật ký giám sát phòng thi trực tuyến theo ',
       el('a', {href: withBasePath('/chinh-sach-bao-mat.html'), target: '_blank', rel: 'noopener', text: 'Chính sách bảo vệ dữ liệu cá nhân'}),
@@ -2175,7 +2175,7 @@ async function showOnboardingForm(existingData = null, isRevision = false, selec
     el('span', {},
       'Tôi đã đọc và cam kết tuân thủ ',
       el('a', {href: withBasePath('/dieu-khoan-su-dung.html'), target: '_blank', rel: 'noopener', text: 'Điều khoản sử dụng'}),
-      ' của Trung tâm bồi dưỡng năng khiếu.'
+      ' của Lớp Toán năng khiếu.'
     )
   );
 
@@ -2199,7 +2199,7 @@ async function showOnboardingForm(existingData = null, isRevision = false, selec
         ? 'Bạn đang đăng ký hồ sơ cho học sinh dưới 16 tuổi với tư cách cha, mẹ hoặc người giám hộ hợp pháp.'
         : 'Học sinh dưới 16 tuổi bắt buộc có sự đồng ý của cha, mẹ hoặc người giám hộ hợp pháp. Giáo viên phụ trách / Ban Quản trị sẽ đối chiếu xác nhận với phụ huynh qua SĐT (hoặc email phụ huynh ở trên) trước khi duyệt vào lớp.';
       guardianLabelTextEl.textContent = isParentApplicant
-        ? 'Tôi xác nhận là cha/mẹ/người giám hộ hợp pháp của học sinh dưới 16 tuổi nêu trên và đồng ý cho Trung tâm bồi dưỡng năng khiếu xử lý dữ liệu học tập của con.'
+        ? 'Tôi xác nhận là cha/mẹ/người giám hộ hợp pháp của học sinh dưới 16 tuổi nêu trên và đồng ý cho Lớp Toán năng khiếu xử lý dữ liệu học tập của con.'
         : 'Em và cha/mẹ/người giám hộ hợp pháp đã cùng đọc Chính sách bảo vệ dữ liệu cá nhân và đồng ý đăng ký tham gia lớp học.';
     }
     if (!onboardingSubmitting) {

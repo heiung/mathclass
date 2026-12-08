@@ -158,7 +158,7 @@ test('unbundled Terms consent, under-16 parental consent, parent email notificat
  assert.equal(sentMails.length,1);
  const mailPayload=JSON.parse(sentMails[0].body.payload);
  assert.equal(mailPayload.email,'phuhuynh@example.com');
- assert.match(mailPayload.subject,/^\[Trung tâm bồi dưỡng năng khiếu\]/);
+ assert.match(mailPayload.subject,/^\[Lớp Toán năng khiếu\]/);
  assert.match(mailPayload.body,/dưới 16 tuổi/i);
 
  // Age >= 16 succeeds without guardianConsent

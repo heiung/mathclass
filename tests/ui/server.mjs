@@ -84,7 +84,7 @@ let exams = [];
 let bank = [];
 let retryRequestId = null;
 
-// Danh sách lớp hiện tại (Trung tâm bồi dưỡng năng khiếu)
+// Danh sách lớp hiện tại (Lớp Toán năng khiếu)
 const defaultClasses = [
   {id: 'class-6a', name: '6', schedule: 'Thứ 3, 5: 18h00 - 19h30', schoolYearId: 'qa-year', school_year_id: 'qa-year'},
   {id: 'class-7a', name: '7', schedule: 'Thứ 3, 5: 19h45 - 21h15', schoolYearId: 'qa-year', school_year_id: 'qa-year'},
@@ -2760,7 +2760,7 @@ const server = http.createServer(async (req, res) => {
 <div style="padding:10px 16px;background:#e6f3f2;color:#035957;font-weight:600;display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #74c2b1;flex-wrap:wrap;gap:8px;font-family:'Plus Jakarta Sans',sans-serif;font-size:13px;">
   <div style="display:flex;align-items:center;gap:8px;">
     <span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:#10b981;"></span>
-    <span><strong>Trung tâm bồi dưỡng năng khiếu</strong> — Trình duyệt giao diện & Phê duyệt (Local UI Preview)</span>
+    <span><strong>Lớp Toán năng khiếu</strong> — Trình duyệt giao diện & Phê duyệt (Local UI Preview)</span>
   </div>
   <div style="display:flex;gap:6px;flex-wrap:wrap;">
     <button onclick="window.qaSetMode && window.qaSetMode('admin')" style="padding:5px 12px;border-radius:6px;border:1px solid #035957;background:#fff;color:#035957;cursor:pointer;font-weight:600;font-size:12px;">👑 Xem Quản trị (Duyệt hồ sơ)</button>

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Copyright (c) 2026 HeiuNG. All Rights Reserved.
 /**
- * Khởi tạo kiến trúc Hybrid Cloudflare D1 (mc-auth) cho dự án Trung tâm bồi dưỡng năng khiếu (MC):
+ * Khởi tạo kiến trúc Hybrid Cloudflare D1 (mc-auth) cho dự án Lớp Toán năng khiếu (MC):
  * 1. Áp dụng lược đồ worker/schema.sql lên D1 `mc-auth` (tài khoản admin@example.com).
  * 2. Gắn binding `MC_D1` vào Cloudflare Pages project `mc-api` (bảo toàn mọi biến môi trường hiện có).
  * 3. Tùy chọn `--backfill`: Đồng bộ một lần (INSERT OR IGNORE) lịch sử `mc_practice_attempts`

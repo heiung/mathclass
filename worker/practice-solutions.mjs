@@ -282,8 +282,8 @@ async function startResumableSolutionFile(request, { db, actor, env, exam, openD
 
       stage = 'session';
       const reqOrigin = request.headers.get('origin') || env?.ALLOWED_ORIGIN || 'https://mathcenter.example.com';
-      const ytTitle = sanitizeYoutubeTitle(name, exam?.title || 'Video chữa đề Trung tâm bồi dưỡng năng khiếu');
-      const ytDescription = `Video chữa đề: ${String(exam?.title || '').trim() || 'Đề luyện'} — Trung tâm bồi dưỡng năng khiếu`;
+      const ytTitle = sanitizeYoutubeTitle(name, exam?.title || 'Video chữa đề Lớp Toán năng khiếu');
+      const ytDescription = `Video chữa đề: ${String(exam?.title || '').trim() || 'Đề luyện'} — Lớp Toán năng khiếu`;
       const sessionUrl = await withYoutubeAuthRetry(env, openYoutube, (yt) =>
         yt.startResumableUpload({
           title: ytTitle,

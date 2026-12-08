@@ -1,6 +1,6 @@
 // Copyright (c) 2026 HeiuNG. All Rights Reserved.
 // Bộ công cụ & giao diện trình xem Video bài giảng Google Drive và Tài liệu / PDF
-// Tuân thủ nghiêm ngặt CSP (không dùng inline style) và hệ thống thiết kế Trung tâm bồi dưỡng năng khiếu.
+// Tuân thủ nghiêm ngặt CSP (không dùng inline style) và hệ thống thiết kế Lớp Toán năng khiếu.
 import { withBasePath } from '../../lib/base-path.mjs';
 
 const DRIVE_VIDEO_MARKER_IN_TEXT = /(?:^|[\s·|—–\-:;]+)drive-video:([A-Za-z0-9_-]{1,128})/i;
@@ -224,7 +224,7 @@ function createDrivePopoutShield() {
     'div',
     {
       class: 'drive-popout-shield',
-      title: 'Trung tâm bồi dưỡng năng khiếu · Học liệu lưu trữ nội bộ',
+      title: 'Lớp Toán năng khiếu · Học liệu lưu trữ nội bộ',
       oncontextmenu: e => e.preventDefault(),
       onclick: e => {
         e.preventDefault();
@@ -234,7 +234,7 @@ function createDrivePopoutShield() {
     mediaEl('img', {
       class: 'drive-popout-shield-logo',
       src: withBasePath('/logo.png?v=20261207_brand_v3'),
-      alt: 'Logo Trung tâm bồi dưỡng năng khiếu',
+      alt: 'Logo Lớp Toán năng khiếu',
       width: '36',
       height: '36',
       draggable: 'false'

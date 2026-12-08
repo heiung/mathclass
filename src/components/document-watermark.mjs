@@ -1,6 +1,6 @@
 // Copyright (c) 2026 HeiuNG. All Rights Reserved.
 // Hệ thống đóng dấu bản quyền (Watermark mờ phía sau nội dung: "[Họ và tên] - [Mã số]")
-// khi người dùng tải tài liệu (PDF / Hình ảnh) từ cổng học tập Trung tâm bồi dưỡng năng khiếu.
+// khi người dùng tải tài liệu (PDF / Hình ảnh) từ cổng học tập Lớp Toán năng khiếu.
 import { withBasePath } from '../lib/base-path.mjs';
 
 const ASCII_ENCODER = new TextEncoder();

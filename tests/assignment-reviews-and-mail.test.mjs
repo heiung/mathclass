@@ -271,7 +271,7 @@ test('notification templates render standard assignment_posted, assignment_revie
     posted_at: '20:15 23/11/2026',
     attachments: [{ name: 'Phieu_Buoi_3.pdf' }]
   });
-  assert.match(posted.subject, /^\[Trung tâm bồi dưỡng năng khiếu\]/);
+  assert.match(posted.subject, /^\[Lớp Toán năng khiếu\]/);
   assert.ok(posted.subject.length <= 250);
   assert.ok(posted.body.length <= 26000);
   assert.ok(posted.htmlBody.length <= 150000);
@@ -300,7 +300,7 @@ test('notification templates render standard assignment_posted, assignment_revie
       reviewer_name: 'Giáo viên phụ trách',
       reviewed_at: '21:00 23/11/2026'
     });
-    assert.match(revMail.subject, /^\[Trung tâm bồi dưỡng năng khiếu\]/);
+    assert.match(revMail.subject, /^\[Lớp Toán năng khiếu\]/);
     assert.ok(revMail.subject.length <= 250);
     assert.ok(revMail.body.includes(expectedLabel));
     assert.ok(revMail.body.includes(`Nhận xét riêng <tag> ${expectedLabel}`));
@@ -503,7 +503,7 @@ test('worker/assignment-mail enforces per-student & linked-parent isolation and 
     assert.equal(env.signature, expectedSig);
     const inner = JSON.parse(env.payload);
     assert.match(inner.eventId, /^[A-Za-z0-9_-]{1,200}$/);
-    assert.match(inner.subject, /^\[Trung tâm bồi dưỡng năng khiếu\]/);
+    assert.match(inner.subject, /^\[Lớp Toán năng khiếu\]/);
     assert.ok(inner.subject.length <= 250);
     return new Response(JSON.stringify({ ok: true }), { status: 200 });
   };

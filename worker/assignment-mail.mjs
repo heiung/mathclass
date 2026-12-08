@@ -24,9 +24,9 @@ function resolveSenderName(accounts, actor) {
   const directName = actorAccount?.display_name?.trim() || actor?.name?.trim() || actor?.display_name?.trim();
   if (directName) return directName;
   const roles = Array.isArray(actor?.roles) ? actor.roles : [];
-  if (roles.includes('admin')) return 'Ban Quản trị Trung tâm bồi dưỡng năng khiếu';
-  if (roles.includes('teacher')) return 'Giáo viên Trung tâm bồi dưỡng năng khiếu';
-  return 'Thầy/Cô Trung tâm bồi dưỡng năng khiếu';
+  if (roles.includes('admin')) return 'Ban Quản trị Lớp Toán năng khiếu';
+  if (roles.includes('teacher')) return 'Giáo viên Lớp Toán năng khiếu';
+  return 'Thầy/Cô Lớp Toán năng khiếu';
 }
 
 function normalizeEmail(raw) {

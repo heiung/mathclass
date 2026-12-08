@@ -93,7 +93,7 @@ async function classFolder(db,drive,classId){
  const klass=data(await db.from('mc_classes').select('id,name,school_year_id').eq('id',classId).maybeSingle());demand(klass,404,'Không tìm thấy lớp.');
  const year=data(await db.from('mc_school_years').select('id,name').eq('id',klass.school_year_id).maybeSingle());demand(year,503,'Không tìm thấy năm học.');
  const ensure=(key,parentId,name)=>ensureDriveFolder({db,drive,key,parentId,name});
- let parent=await ensure('mc-root',await drive.rootId(),'Trung tâm bồi dưỡng năng khiếu');
+ let parent=await ensure('mc-root',await drive.rootId(),'Lớp Toán năng khiếu');
  parent=await ensure(`year:${id(year.id)}`,parent,folderName(year.name,year.id));
  return ensure(`class:${id(classId)}`,parent,folderName(klass.name,classId));
 }
@@ -258,8 +258,8 @@ export async function startResumableLessonFile(request,{db,actor,env,classId,les
    }
    stage='session';
    const reqOrigin=request.headers.get('origin')||env?.ALLOWED_ORIGIN||'https://mathcenter.example.com';
-   const ytTitle=sanitizeYoutubeTitle(name,lesson?.title||'Bài giảng Trung tâm bồi dưỡng năng khiếu');
-   const ytDescription=`Bài giảng: ${String(lesson?.title||'').trim()||'Trung tâm bồi dưỡng năng khiếu'} — Trung tâm bồi dưỡng năng khiếu`;
+   const ytTitle=sanitizeYoutubeTitle(name,lesson?.title||'Bài giảng Lớp Toán năng khiếu');
+   const ytDescription=`Bài giảng: ${String(lesson?.title||'').trim()||'Lớp Toán năng khiếu'} — Lớp Toán năng khiếu`;
    const sessionUrl=await withYoutubeAuthRetry(env,openYoutube,yt=>yt.startResumableUpload({title:ytTitle,description:ytDescription,contentType:type,total,origin:reqOrigin}));
    const uploadToken=await sealDriveUploadToken(env,{
     classId,
@@ -582,7 +582,7 @@ export async function syncDriveWorkspace({db,env,openDrive=configuredDrive,openS
   return Boolean(row&&row.parent_folder_id===parentId&&row.folder_name===name);
  };
  const rootCached=folderMap.get('mc-root');
- const missingRoot=!folderValid('mc-root','root','Trung tâm bồi dưỡng năng khiếu');
+ const missingRoot=!folderValid('mc-root','root','Lớp Toán năng khiếu');
  const missingYears=yearsToEnsure.filter(y=>!rootCached||!folderValid(`year:${id(y.id)}`,rootCached.drive_folder_id,folderName(y.name,y.id)));
  const missingClasses=activeClasses.filter(c=>{
   const yRow=folderMap.get(`year:${id(c.school_year_id)}`);
@@ -611,7 +611,7 @@ export async function syncDriveWorkspace({db,env,openDrive=configuredDrive,openS
   folderMap.set(key,{folder_key:key,drive_folder_id:driveId,parent_folder_id:parentId,folder_name:name});
   return driveId;
  };
- const rootFolderId=await ensureCached('mc-root',await drive.rootId(),'Trung tâm bồi dưỡng năng khiếu');
+ const rootFolderId=await ensureCached('mc-root',await drive.rootId(),'Lớp Toán năng khiếu');
  if(!rootFolderId)return {synced:false,reason:'batch_limit'};
  const yearFolderIds=new Map();
  let foldersEnsured=missingRoot?1:0;

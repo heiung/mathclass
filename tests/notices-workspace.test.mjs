@@ -90,7 +90,7 @@ test('decodeNoticeMeta preserves legacy plain notices and infers category by key
   const importantNotice = decodeNoticeMeta('Các em lưu ý mang đủ thước kẻ và máy tính cầm tay.', 'Dặn dò quan trọng');
   assert.equal(importantNotice.category, 'important');
 
-  const generalNotice = decodeNoticeMeta('Chào mừng các em tham gia Trung tâm bồi dưỡng năng khiếu.', 'Chào mừng năm học mới');
+  const generalNotice = decodeNoticeMeta('Chào mừng các em tham gia Lớp Toán năng khiếu.', 'Chào mừng năm học mới');
   assert.equal(generalNotice.category, 'general');
 });
 

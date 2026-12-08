@@ -65,8 +65,8 @@ export async function deliverNotification(db,env,id){
    return res;
   };
   let result=await sendMailPayload(mail);
-  if(result.ok!==true&&result.reason==='invalid_notification'&&/^\[Trung tâm bồi dưỡng năng khiếu\]/.test(mail.subject)){
-   result=await sendMailPayload({...mail,subject:mail.subject.replace(/^\[Trung tâm bồi dưỡng năng khiếu\]/,'[Trung tâm bồi dưỡng năng khiếu]')});
+  if(result.ok!==true&&result.reason==='invalid_notification'&&/^\[Lớp Toán năng khiếu\]/.test(mail.subject)){
+   result=await sendMailPayload({...mail,subject:mail.subject.replace(/^\[Lớp Toán năng khiếu\]/,'[Lớp Toán năng khiếu]')});
   }
   if(result.ok!==true){rejection=['invalid_envelope','invalid_signature','invalid_notification','delivery_exception','busy'].includes(result.reason)?result.reason:'unspecified';throw Error('delivery failed');}
   stage='record';

@@ -47,9 +47,9 @@ function buildOtpMail_(code) {
     "  <table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\"><tr>",
     "    <td valign=\"middle\">",
     "      <table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\"><tr>",
-    "        <td valign=\"middle\" style=\"padding-right:12px;\"><img src=\"https://mathcenter.example.com/logo.png?v=20261207_brand_v3\" alt=\"Logo Trung tâm bồi dưỡng năng khiếu\" width=\"38\" height=\"38\" style=\"display:block;width:38px;height:38px;border-radius:8px;\"></td>",
+    "        <td valign=\"middle\" style=\"padding-right:12px;\"><img src=\"https://mathcenter.example.com/logo.png?v=20261207_brand_v3\" alt=\"Logo Lớp Toán năng khiếu\" width=\"38\" height=\"38\" style=\"display:block;width:38px;height:38px;border-radius:8px;\"></td>",
     "        <td valign=\"middle\">",
-    "          <div style=\"color:#ffffff;font-weight:700;font-size:17px;line-height:1.25;\">Trung tâm bồi dưỡng năng khiếu</div>",
+    "          <div style=\"color:#ffffff;font-weight:700;font-size:17px;line-height:1.25;\">Lớp Toán năng khiếu</div>",
     "          <div style=\"color:#c7dbf7;font-size:12px;line-height:1.35;margin-top:2px;\">Hiểu bản chất &ndash; Vững tư duy</div>",
     "        </td>",
     "      </tr></table>",
@@ -76,7 +76,7 @@ function buildOtpMail_(code) {
     "  <p style=\"margin:16px 0 0;padding-top:12px;border-top:1px solid #dde7f3;font-size:13.5px;line-height:1.55;color:#475d76;\">Không chia sẻ mã này. Nếu bạn không yêu cầu đăng nhập, hãy bỏ qua email này.</p>",
     "</td></tr>",
     "<tr><td class=\"em-ftr\" bgcolor=\"#f5f8fc\" style=\"padding:15px 28px;border-top:1px solid #dde7f3;border-radius:0 0 11px 11px;color:#475d76;font-size:13px;line-height:1.55;overflow-wrap:anywhere;word-break:break-word;\">",
-    "  <div style=\"font-weight:700;color:#073f94;\">Ban Quản trị Trung tâm bồi dưỡng năng khiếu</div>",
+    "  <div style=\"font-weight:700;color:#073f94;\">Ban Quản trị Lớp Toán năng khiếu</div>",
     "  <div style=\"margin-top:2px;font-size:12px;color:#5a7089;\">Không gian học tập &amp; luyện thi môn Toán THCS &ndash; THPT</div>",
     "  <div style=\"margin-top:6px;\">",
     "    <a href=\"https://mathcenter.example.com/overview\" style=\"color:#0b5cc9;font-weight:600;text-decoration:none;\">Cổng học tập</a>",
@@ -89,8 +89,8 @@ function buildOtpMail_(code) {
     "</td></tr></table></body></html>",
   ].join('\n');
   return {
-    subject: "[Trung tâm bồi dưỡng năng khiếu] Mã xác minh đăng nhập",
-    body: "Nhập mã dưới đây để hoàn tất đăng nhập vào cổng học tập.\n\nMã xác minh: 170483\nMã dùng một lần và có hiệu lực trong 5 phút.\n\nKhông chia sẻ mã này. Nếu bạn không yêu cầu đăng nhập, hãy bỏ qua email này.\n\nCổng học tập: https://mathcenter.example.com/login\nBan Quản trị Trung tâm bồi dưỡng năng khiếu".split('170483').join(code),
+    subject: "[Lớp Toán năng khiếu] Mã xác minh đăng nhập",
+    body: "Nhập mã dưới đây để hoàn tất đăng nhập vào cổng học tập.\n\nMã xác minh: 170483\nMã dùng một lần và có hiệu lực trong 5 phút.\n\nKhông chia sẻ mã này. Nếu bạn không yêu cầu đăng nhập, hãy bỏ qua email này.\n\nCổng học tập: https://mathcenter.example.com/login\nBan Quản trị Lớp Toán năng khiếu".split('170483').join(code),
     htmlBody: html.split('170483').join(code)
   };
 }

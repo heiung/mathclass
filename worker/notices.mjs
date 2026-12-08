@@ -354,7 +354,7 @@ async function getFile(db, noticeId, fileId) {
 
 async function noticeFolder(db, drive, notice) {
   const ensure = (key, parent, name) => ensureDriveFolder({db, drive, key, parentId: parent, name});
-  const root = await ensure('mc-root', await drive.rootId(), 'Trung tâm bồi dưỡng năng khiếu');
+  const root = await ensure('mc-root', await drive.rootId(), 'Lớp Toán năng khiếu');
   if (notice.scope === 'all') return ensure('notice:all', root, 'Thông báo chung');
   const klass = data(await db.from('mc_classes').select('id,name,school_year_id,archived').eq('id', notice.class_id).maybeSingle());
   demand(klass && !klass.archived, 404, 'Không tìm thấy lớp đang hoạt động.');

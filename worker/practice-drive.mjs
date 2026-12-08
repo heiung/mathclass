@@ -156,7 +156,7 @@ async function tryResolvePoolFolderFast({ byKey, drive, poolKey, poolTitle }) {
     !rootRec?.drive_folder_id ||
     !practiceRootRec?.drive_folder_id ||
     !poolRec?.drive_folder_id ||
-    rootRec.folder_name !== 'Trung tâm bồi dưỡng năng khiếu' ||
+    rootRec.folder_name !== 'Lớp Toán năng khiếu' ||
     practiceRootRec.folder_name !== 'Phòng luyện' ||
     practiceRootRec.parent_folder_id !== rootRec.drive_folder_id ||
     poolRec.folder_name !== poolTitle ||
@@ -172,7 +172,7 @@ async function tryResolvePoolFolderFast({ byKey, drive, poolKey, poolTitle }) {
       drive.metadata({ id: poolRec.drive_folder_id })
     ]);
     if (
-      isValidFolderMeta(rootMeta, rootRec.drive_folder_id, 'Trung tâm bồi dưỡng năng khiếu', 'root', isRootOk) &&
+      isValidFolderMeta(rootMeta, rootRec.drive_folder_id, 'Lớp Toán năng khiếu', 'root', isRootOk) &&
       isValidFolderMeta(practiceRootMeta, practiceRootRec.drive_folder_id, 'Phòng luyện', rootRec.drive_folder_id) &&
       isValidFolderMeta(poolMeta, poolRec.drive_folder_id, poolTitle, practiceRootRec.drive_folder_id)
     ) {
@@ -366,7 +366,7 @@ export async function ensurePracticeExamFolders({ db, drive, env, examId, examTy
   let poolFolderId = await tryResolvePoolFolderFast({ byKey, drive, poolKey, poolTitle });
   if (!poolFolderId) {
     const rootFolderId = await ensureDriveFolder({
-      db, drive, key: 'mc-root', parentId: await drive.rootId(), name: 'Trung tâm bồi dưỡng năng khiếu'
+      db, drive, key: 'mc-root', parentId: await drive.rootId(), name: 'Lớp Toán năng khiếu'
     });
     const practiceRootId = await ensureDriveFolder({
       db, drive, key: 'practice:root', parentId: rootFolderId, name: 'Phòng luyện'

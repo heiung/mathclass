@@ -1,5 +1,5 @@
 // Copyright (c) 2026 HeiuNG. All Rights Reserved.
-// Hệ thống Phòng luyện & Quản lý ngân hàng đề THPTQG · HSA · TSA cho Trung tâm bồi dưỡng năng khiếu (MC)
+// Hệ thống Phòng luyện & Quản lý ngân hàng đề THPTQG · HSA · TSA cho Lớp Toán năng khiếu (MC)
 import { randomUUID } from 'node:crypto';
 import { ApiError, data, demand, id, isAdmin, staffCan, string } from './policy.mjs';
 import { json, readJson } from './http.mjs';

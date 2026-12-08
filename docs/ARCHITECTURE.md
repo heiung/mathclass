@@ -1,4 +1,4 @@
-# Kiến trúc Hệ thống — Trung tâm bồi dưỡng năng khiếu
+# Kiến trúc Hệ thống — Lớp Toán năng khiếu
 
 ## 1. Tổng quan các lớp
 

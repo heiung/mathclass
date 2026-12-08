@@ -1,5 +1,5 @@
 // Copyright (c) 2026 HeiuNG. All Rights Reserved.
-// Bộ phân tích file Word (.docx) theo mẫu dòng lệnh [...] của Trung tâm bồi dưỡng năng khiếu (MC)
+// Bộ phân tích file Word (.docx) theo mẫu dòng lệnh [...] của Lớp Toán năng khiếu (MC)
 // Dùng chung trên cả Trình duyệt (Client) và Máy chủ (Node.js / Cloudflare Worker)
 
 import { checkExamStructure, HSA_ALL_PART3_SUBJECTS } from '../worker/questions.mjs';

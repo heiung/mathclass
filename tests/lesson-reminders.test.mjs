@@ -82,7 +82,7 @@ test('scheduler finds due legacy mail when the RPC and retry columns are missing
 
 test('lesson reminder includes class/date/local time, class materials deep link and preserves the mail gateway subject contract',()=>{
  const fallback=templates.renderNotification('lesson_reminder',{full_name:'Minh',class_name:'Lớp 6A',lesson_date:'01/11/2026',starts_at:'18:00',ends_at:'20:00'});
- assert.match(fallback.subject,/^\[Trung tâm bồi dưỡng năng khiếu\]/);
+ assert.match(fallback.subject,/^\[Lớp Toán năng khiếu\]/);
  for(const value of ['Minh','Lớp 6A','01/11/2026','18:00','20:00','giờ Việt Nam','https://mathcenter.example.com/class']){assert.ok(fallback.body.includes(value));assert.ok(fallback.htmlBody.includes(value));}
  assert.ok(fallback.htmlBody.includes('https://mathcenter.example.com/overview'));
  assert.doesNotMatch(fallback.body,/{{|undefined|\/app\b/);assert.doesNotMatch(fallback.htmlBody,/{{|undefined|\/app\b/);

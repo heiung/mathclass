@@ -288,7 +288,7 @@ export function buildSupportMailtoHref({
   };
   const key = subjectMap[topic] ? topic : 'general';
   const lines = [
-    'Kính gửi Ban Quản trị Trung tâm bồi dưỡng năng khiếu,',
+    'Kính gửi Ban Quản trị Lớp Toán năng khiếu,',
     '',
     introMap[key],
     '- ...',
