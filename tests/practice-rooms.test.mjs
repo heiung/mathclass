@@ -769,6 +769,27 @@ test('Frontend & config integrity: practice-rooms bundle, 100% CSS class coverag
     `All ${jsClasses.length} mc-* classes in client/practice-rooms.mjs must be styled in public/app.css`
   );
 
+  // Kiểm tra ô Lời giải chi tiết [LỜI GIẢI] có class mở rộng và không bị khóa height 40px từ .mc-input
+  const solClassMatches = practiceRoomsSrc.match(/mc-solution-textarea/g) || [];
+  assert.ok(
+    solClassMatches.length >= 2,
+    'src/features/practice/practice-rooms.mjs must apply mc-solution-textarea in both Exam Editor and Report Inspector'
+  );
+  assert.ok(
+    appCss.includes('.mc-input:not(textarea):not(.mc-textarea)'),
+    'src/styles/app.css must exclude textarea/.mc-textarea from 40px .mc-input height lock'
+  );
+  assert.match(
+    appCss,
+    /\.mc-solution-textarea\s*\{[^}]*min-height:\s*220px;/s,
+    'src/styles/app.css must define .mc-solution-textarea with min-height: 220px'
+  );
+  assert.doesNotMatch(
+    appCss,
+    /\.mc-textarea\s*\{[^}]*min-height:\s*76px\s*!important;/s,
+    'src/styles/app.css must not hard-lock .mc-textarea height'
+  );
+
   // Kiểm tra 3 file mẫu Word có mặt trong public/exam-templates/
   for (const name of ['Mau_dang_tai_THPTQG.docx', 'Mau_dang_tai_HSA.docx', 'Mau_dang_tai_TSA.docx']) {
     const st = await stat(`public/exam-templates/${name}`);

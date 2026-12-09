@@ -7597,8 +7597,8 @@ export function openWordExamUploadWorkspace({
     });
 
     const solutionTextarea = h('textarea', {
-      class: 'mc-input mc-textarea',
-      rows: 3,
+      class: 'mc-input mc-textarea mc-solution-textarea',
+      rows: 9,
       value: activeQ.solution || '',
       oninput: (e) => {
         activeQ.solution = e.target.value;
@@ -7776,7 +7776,7 @@ export function openWordExamUploadWorkspace({
               h('span', { text: 'Ngữ liệu dùng chung [NGỮ LIỆU] (nếu câu thuộc chùm ngữ liệu)' }),
               h('textarea', {
                 class: 'mc-input mc-textarea',
-                rows: 3,
+                rows: 5,
                 value: activeQ.passageContent || '',
                 oninput: (e) => {
                   activeQ.passageContent = e.target.value;
@@ -8211,8 +8211,8 @@ export function openErrorReportsManagerModal({ api, status, onOpenExamEditor, on
     });
     const typeEditor = createQuestionTypeSpecificEditor(inspectEditableQ, renderLive);
     const solutionTextarea = h('textarea', {
-      class: 'mc-input mc-textarea',
-      rows: 3,
+      class: 'mc-input mc-textarea mc-solution-textarea',
+      rows: 9,
       value: inspectEditableQ.solution || '',
       oninput: (e) => {
         inspectEditableQ.solution = e.target.value;
@@ -8232,7 +8232,7 @@ export function openErrorReportsManagerModal({ api, status, onOpenExamEditor, on
             h('span', { text: 'Ngữ liệu dùng chung [NGỮ LIỆU]' }),
             h('textarea', {
               class: 'mc-input mc-textarea',
-              rows: 3,
+              rows: 5,
               value: inspectEditableQ.passageContent || '',
               oninput: (e) => {
                 inspectEditableQ.passageContent = e.target.value;

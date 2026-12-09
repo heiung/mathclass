@@ -20221,6 +20221,7 @@ body.mc-exam-body-lock {
   flex-direction: column;
   gap: 14px;
   padding-right: 4px;
+  padding-bottom: 16px;
 }
 
 .mc-upload-editor-pane > * {
@@ -20840,7 +20841,7 @@ body.mc-exam-body-lock {
   min-width: 170px;
 }
 
-.mc-input {
+.mc-input:not(textarea):not(.mc-textarea) {
   height: 40px !important;
   min-height: 40px !important;
   padding: 0 12px !important;
@@ -20853,14 +20854,38 @@ body.mc-exam-body-lock {
 }
 
 .mc-textarea {
-  min-height: 76px !important;
+  height: auto;
+  min-height: 96px;
   padding: 10px 12px !important;
   border-radius: 10px !important;
   border: 1px solid #cbd5e1 !important;
   background-color: #ffffff !important;
-  font-size: 0.88rem;
+  font-size: 0.9rem;
+  line-height: 1.6;
   color: #0f172a;
   width: 100%;
+  resize: vertical;
+  box-sizing: border-box;
+}
+
+.mc-solution-textarea {
+  height: auto;
+  min-height: 220px;
+  max-height: 560px;
+  field-sizing: content;
+  padding: 12px 14px !important;
+  font-size: 0.92rem;
+  line-height: 1.65;
+  overflow-y: auto;
+  resize: vertical;
+}
+
+@media (max-width: 720px) {
+  .mc-solution-textarea {
+    min-height: 180px;
+    max-height: 380px;
+    font-size: 16px;
+  }
 }
 
 .mc-field {
